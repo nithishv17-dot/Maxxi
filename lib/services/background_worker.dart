@@ -1,0 +1,96 @@
+import 'package:flutter/foundation.dart';
+import 'package:workmanager/workmanager.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:intl/intl.dart';
+import '../core/constants/app_constants.dart';
+import '../models/escalation_level.dart';
+import 'widget_service.dart';
+import 'notification_service.dart';
+
+@pragma('vm:entry-point')
+void callbackDispatcher() {
+  Workmanager().executeTask((task, inputData) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final now = DateTime.now();
+      final todayStr = DateFormat('yyyy-MM-dd').format(now);
+      final yesterdayStr =
+          DateFormat('yyyy-MM-dd').format(now.subtract(const Duration(days: 1)));
+
+      final lastCompletedDate =
+          prefs.getString(AppConstants.keyLastCompletedDate);
+      int storedStreak = prefs.getInt(AppConstants.keyStreakCount) ?? 0;
+      final isCompletedToday = (lastCompletedDate == todayStr);
+
+      // Check if streak broke at midnight
+      if (!isCompletedToday &&
+          lastCompletedDate != null &&
+          lastCompletedDate != yesterdayStr) {
+        storedStreak = 0;
+        await prefs.setInt(AppConstants.keyStreakCount, 0);
+      }
+
+      final startHour = prefs.getInt(AppConstants.keyEscalationStartHour) ??
+          AppConstants.defaultEscalationStartHour;
+
+      final config = EscalationConfig.calculate(
+        isCompletedToday: isCompletedToday,
+        now: now,
+        startHour: startHour,
+      );
+
+      // Update native Android 4x2 Home Screen Widget
+      await WidgetService.updateNativeWidget(
+        streakCount: storedStreak,
+        config: config,
+        isCompletedToday: isCompletedToday,
+      );
+
+      // Check if notifications are enabled
+      final notificationsEnabled =
+          prefs.getBool(AppConstants.keyHourlyNotificationsEnabled) ?? false;
+      if (notificationsEnabled && !isCompletedToday && now.hour >= startHour) {
+        final notificationService = NotificationService();
+        await notificationService.init();
+        await notificationService.showEscalationNotification(
+          config: config,
+          streakCount: storedStreak,
+        );
+      }
+
+      return Future.value(true);
+    } catch (e) {
+      if (kDebugMode) {
+        print('Error in background escalation worker: $e');
+      }
+      return Future.value(false);
+    }
+  });
+}
+
+class BackgroundWorkerManager {
+  static Future<void> initialize() async {
+    try {
+      await Workmanager().initialize(callbackDispatcher);
+
+      // Register periodic background task (offline, no network required)
+      await Workmanager().registerPeriodicTask(
+        AppConstants.backgroundTaskHourlyCheck,
+        AppConstants.backgroundTaskHourlyCheck,
+        tag: AppConstants.backgroundTaskTag,
+        frequency: const Duration(minutes: 15), // checks frequently to catch hourly transitions
+        existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
+      );
+    } catch (e) {
+      if (kDebugMode) {
+        print('Background worker initialization failed: $e');
+      }
+    }
+  }
+
+  static Future<void> cancelAll() async {
+    try {
+      await Workmanager().cancelAll();
+    } catch (_) {}
+  }
+}
