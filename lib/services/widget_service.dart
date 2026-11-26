@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:home_widget/home_widget.dart';
 import '../core/constants/app_constants.dart';
 import '../models/escalation_level.dart';
@@ -8,6 +9,7 @@ class WidgetService {
     required EscalationConfig config,
     required bool isCompletedToday,
   }) async {
+    if (kIsWeb) return; // Native home widgets are Android/mobile-only
     try {
       await HomeWidget.saveWidgetData<int>(
         AppConstants.keyStreakCount,

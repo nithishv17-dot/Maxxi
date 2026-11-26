@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import '../models/escalation_level.dart';
@@ -16,6 +17,7 @@ class NotificationService {
       'Hourly escalation nudges from Max to keep your workout streak alive.';
 
   Future<void> init() async {
+    if (kIsWeb) return; // Push notifications are Android/mobile-only
     const androidSettings =
         AndroidInitializationSettings('@mipmap/ic_launcher');
     const initSettings = InitializationSettings(android: androidSettings);
@@ -38,6 +40,7 @@ class NotificationService {
     required EscalationConfig config,
     required int streakCount,
   }) async {
+    if (kIsWeb) return; // Push notifications are Android/mobile-only
     final title = config.level == RageLevel.completed
         ? '🔥 Streak Safe! ($streakCount days)'
         : '🔥 Level ${config.levelNumber}: ${config.statusText}';
@@ -66,6 +69,7 @@ class NotificationService {
   }
 
   Future<void> cancelAll() async {
+    if (kIsWeb) return;
     await _notificationsPlugin.cancelAll();
   }
 }

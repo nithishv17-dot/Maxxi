@@ -70,6 +70,7 @@ void callbackDispatcher() {
 
 class BackgroundWorkerManager {
   static Future<void> initialize() async {
+    if (kIsWeb) return; // Background workmanager is Android/mobile-only
     try {
       await Workmanager().initialize(callbackDispatcher);
 
@@ -89,6 +90,7 @@ class BackgroundWorkerManager {
   }
 
   static Future<void> cancelAll() async {
+    if (kIsWeb) return;
     try {
       await Workmanager().cancelAll();
     } catch (_) {}

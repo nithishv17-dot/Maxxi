@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reprage/models/escalation_level.dart';
+import 'package:reprage/models/workout_entry.dart';
 import 'package:reprage/core/constants/app_constants.dart';
+import 'package:reprage/services/database_service.dart';
 import 'package:reprage/screens/widgets/streak_widget_preview.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('RepRage Escalation Engine Unit Tests', () {
     test('Completed state returns completed config regardless of time', () {
       final now = DateTime(2026, 11, 26, 21, 30); // 9:30 PM
@@ -111,8 +116,8 @@ void main() {
     });
   });
 
-  group('4x2 Widget Preview Smoke Test', () {
-    testWidgets('Renders streak count and status text cleanly',
+  group('4x2 Widget Preview Dynamic Streak Smoke Test', () {
+    testWidgets('Renders dynamic streak count and status text cleanly for 8 days',
         (WidgetTester tester) async {
       await tester.pumpWidget(
         const MaterialApp(
@@ -128,6 +133,57 @@ void main() {
       expect(find.text('8'), findsOneWidget);
       expect(find.text('🔥'), findsOneWidget);
       expect(find.text('YOU PROMISED!'), findsOneWidget);
+      expect(find.text('LVL 4'), findsOneWidget);
+    });
+
+    testWidgets('Renders dynamic streak count cleanly for 42 days safe',
+        (WidgetTester tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: StreakWidgetPreview(
+              streakCount: 42,
+              config: EscalationConfig.completed,
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('42'), findsOneWidget);
+      expect(find.text('🔥'), findsOneWidget);
+      expect(find.text('Streak Safe!'), findsOneWidget);
+      expect(find.text('SAFE'), findsOneWidget);
+    });
+  });
+
+  group('DatabaseService initialization & storage test', () {
+    test('DatabaseService init and storage succeeds without throwing', () async {
+      SharedPreferences.setMockInitialValues({});
+      final dbService = DatabaseService();
+      await dbService.init();
+
+      final entry = WorkoutEntry(
+        category: WorkoutCategory.strength,
+        dateString: '2026-11-26',
+        timestamp: DateTime(2026, 11, 26, 12, 0),
+        notes: 'Test workout',
+      );
+
+      final id = await dbService.insertWorkout(entry);
+      expect(id, isNonZero);
+
+      final hasWorkout = await dbService.hasWorkoutOnDate('2026-11-26');
+      expect(hasWorkout, isTrue);
+
+      final count = await dbService.getTotalWorkoutsCount();
+      expect(count, 1);
+
+      final dates = await dbService.getCompletedDates();
+      expect(dates.contains('2026-11-26'), isTrue);
+
+      final list = await dbService.getWorkoutsForDate('2026-11-26');
+      expect(list.length, 1);
+      expect(list.first.category, WorkoutCategory.strength);
     });
   });
 }

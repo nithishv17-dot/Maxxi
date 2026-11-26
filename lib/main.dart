@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -13,27 +14,35 @@ import 'screens/main_navigation_screen.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Set system UI overlay style for dark mode
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      systemNavigationBarColor: AppTheme.surfaceCard,
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
-  );
+  // Set system UI overlay style for dark mode on mobile platforms
+  if (!kIsWeb) {
+    SystemChrome.setSystemUIOverlayStyle(
+      const SystemUiOverlayStyle(
+        statusBarColor: Colors.transparent,
+        statusBarIconBrightness: Brightness.light,
+        systemNavigationBarColor: AppTheme.surfaceCard,
+        systemNavigationBarIconBrightness: Brightness.light,
+      ),
+    );
+  }
 
-  // Initialize offline database
-  await DatabaseService().database;
+  // Initialize offline database (SQLite on Android/iOS, SharedPreferences fallback on Web)
+  await DatabaseService().init();
 
-  // Initialize local notifications
-  await NotificationService().init();
+  // Initialize local notifications on mobile
+  if (!kIsWeb) {
+    await NotificationService().init();
+  }
 
-  // Initialize background Workmanager for hourly escalation checks
-  await BackgroundWorkerManager.initialize();
+  // Initialize background Workmanager for hourly escalation checks on mobile
+  if (!kIsWeb) {
+    await BackgroundWorkerManager.initialize();
+  }
 
-  // Initialize HomeWidget app group
-  await HomeWidget.setAppGroupId(AppConstants.appGroupId);
+  // Initialize HomeWidget app group on mobile
+  if (!kIsWeb) {
+    await HomeWidget.setAppGroupId(AppConstants.appGroupId);
+  }
 
   final streakService = StreakService();
   await streakService.init();
@@ -65,6 +74,8 @@ class _RepRageAppState extends State<RepRageApp> {
   }
 
   void _setupWidgetLaunchListener() {
+    if (kIsWeb) return;
+
     // Check if the app was launched by tapping the 4x2 Home Screen Widget
     HomeWidget.initiallyLaunchedFromHomeWidget().then((uri) {
       if (uri != null) {

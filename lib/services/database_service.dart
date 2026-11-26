@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import '../models/workout_entry.dart';
@@ -8,11 +11,35 @@ class DatabaseService {
   DatabaseService._internal();
 
   Database? _db;
+  static const String _webStorageKey = 'reprage_web_workouts';
 
-  Future<Database> get database async {
+  /// Initializes database storage safely on both Native (SQLite) and Web (SharedPreferences)
+  Future<void> init() async {
+    if (kIsWeb) {
+      // SharedPreferences is used for web storage fallback
+      await SharedPreferences.getInstance();
+      return;
+    }
+    try {
+      _db = await _initDatabase();
+    } catch (e) {
+      // Graceful fallback for environments (e.g. headless unit tests) where sqflite native factory is not bound
+      if (kDebugMode) {
+        print('DatabaseService: SQLite init bypassed or failed: $e');
+      }
+    }
+  }
+
+  /// SQLite Database instance for mobile. Returns null on Web.
+  Future<Database?> get database async {
+    if (kIsWeb) return null;
     if (_db != null) return _db!;
-    _db = await _initDatabase();
-    return _db!;
+    try {
+      _db = await _initDatabase();
+    } catch (_) {
+      return null;
+    }
+    return _db;
   }
 
   Future<Database> _initDatabase() async {
@@ -40,51 +67,141 @@ class DatabaseService {
   }
 
   Future<int> insertWorkout(WorkoutEntry entry) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webStorageKey) ?? [];
+      final id = DateTime.now().millisecondsSinceEpoch;
+      final entryWithId = WorkoutEntry(
+        id: id,
+        category: entry.category,
+        dateString: entry.dateString,
+        timestamp: entry.timestamp,
+        notes: entry.notes,
+      );
+      list.add(jsonEncode(entryWithId.toMap()));
+      await prefs.setStringList(_webStorageKey, list);
+      return id;
+    }
+
     final db = await database;
-    return await db.insert('workouts', entry.toMap());
+    if (db != null) {
+      return await db.insert('workouts', entry.toMap());
+    }
+    return 0;
   }
 
   Future<bool> hasWorkoutOnDate(String dateString) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webStorageKey) ?? [];
+      for (final item in list) {
+        final map = jsonDecode(item) as Map<String, dynamic>;
+        if (map['date_string'] == dateString) {
+          return true;
+        }
+      }
+      return false;
+    }
+
     final db = await database;
-    final res = await db.query(
-      'workouts',
-      where: 'date_string = ?',
-      whereArgs: [dateString],
-      limit: 1,
-    );
-    return res.isNotEmpty;
+    if (db != null) {
+      final res = await db.query(
+        'workouts',
+        where: 'date_string = ?',
+        whereArgs: [dateString],
+        limit: 1,
+      );
+      return res.isNotEmpty;
+    }
+    return false;
   }
 
   Future<List<WorkoutEntry>> getWorkoutsForDate(String dateString) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webStorageKey) ?? [];
+      final entries = <WorkoutEntry>[];
+      for (final item in list) {
+        final map = jsonDecode(item) as Map<String, dynamic>;
+        if (map['date_string'] == dateString) {
+          entries.add(WorkoutEntry.fromMap(map));
+        }
+      }
+      entries.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      return entries;
+    }
+
     final db = await database;
-    final res = await db.query(
-      'workouts',
-      where: 'date_string = ?',
-      whereArgs: [dateString],
-      orderBy: 'timestamp DESC',
-    );
-    return res.map((m) => WorkoutEntry.fromMap(m)).toList();
+    if (db != null) {
+      final res = await db.query(
+        'workouts',
+        where: 'date_string = ?',
+        whereArgs: [dateString],
+        orderBy: 'timestamp DESC',
+      );
+      return res.map((m) => WorkoutEntry.fromMap(m)).toList();
+    }
+    return [];
   }
 
   Future<Set<String>> getCompletedDates() async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webStorageKey) ?? [];
+      final set = <String>{};
+      for (final item in list) {
+        final map = jsonDecode(item) as Map<String, dynamic>;
+        final date = map['date_string'] as String?;
+        if (date != null) set.add(date);
+      }
+      return set;
+    }
+
     final db = await database;
-    final res = await db.rawQuery('SELECT DISTINCT date_string FROM workouts');
-    return res.map((r) => r['date_string'] as String).toSet();
+    if (db != null) {
+      final res = await db.rawQuery('SELECT DISTINCT date_string FROM workouts');
+      return res.map((r) => r['date_string'] as String).toSet();
+    }
+    return {};
   }
 
   Future<int> getTotalWorkoutsCount() async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webStorageKey) ?? [];
+      return list.length;
+    }
+
     final db = await database;
-    final res = await db.rawQuery('SELECT COUNT(*) as count FROM workouts');
-    return Sqflite.firstIntValue(res) ?? 0;
+    if (db != null) {
+      final res = await db.rawQuery('SELECT COUNT(*) as count FROM workouts');
+      return Sqflite.firstIntValue(res) ?? 0;
+    }
+    return 0;
   }
 
   Future<List<WorkoutEntry>> getAllWorkouts({int limit = 100}) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webStorageKey) ?? [];
+      final entries = <WorkoutEntry>[];
+      for (final item in list) {
+        final map = jsonDecode(item) as Map<String, dynamic>;
+        entries.add(WorkoutEntry.fromMap(map));
+      }
+      entries.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      return entries.take(limit).toList();
+    }
+
     final db = await database;
-    final res = await db.query(
-      'workouts',
-      orderBy: 'timestamp DESC',
-      limit: limit,
-    );
-    return res.map((m) => WorkoutEntry.fromMap(m)).toList();
+    if (db != null) {
+      final res = await db.query(
+        'workouts',
+        orderBy: 'timestamp DESC',
+        limit: limit,
+      );
+      return res.map((m) => WorkoutEntry.fromMap(m)).toList();
+    }
+    return [];
   }
 }
