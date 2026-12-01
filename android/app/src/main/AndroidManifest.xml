@@ -31,7 +31,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- Deep link intent filter for tapping 4x2 Home Screen Widget -->
+            <!-- Deep link intent filter for tapping 2x1 Home Screen Widget -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -42,7 +42,7 @@
             </intent-filter>
         </activity>
 
-        <!-- RepRage 4x2 Home Screen Widget Receiver -->
+        <!-- RepRage 2x1 Home Screen Widget Receiver -->
         <receiver
             android:name=".StreakWidgetProvider"
             android:exported="true">

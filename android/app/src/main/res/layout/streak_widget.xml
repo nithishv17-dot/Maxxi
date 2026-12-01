@@ -1,62 +1,58 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_container"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:orientation="horizontal"
-    android:background="@drawable/widget_background_level1"
-    android:paddingStart="18dp"
-    android:paddingEnd="12dp"
-    android:paddingTop="12dp"
-    android:paddingBottom="12dp"
-    android:gravity="center_vertical"
-    android:baselineAligned="false">
+    android:background="@drawable/widget_rounded_background"
+    android:clipToOutline="true">
 
-    <!-- Left Side: Streak Number + Status Quote -->
-    <LinearLayout
-        android:layout_width="0dp"
+    <!-- Fixed full-bleed static level image (background + character + caption) -->
+    <ImageView
+        android:id="@+id/widget_level_image"
+        android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:layout_weight="1"
-        android:orientation="vertical"
+        android:scaleType="fitCenter"
+        android:adjustViewBounds="true"
+        android:src="@drawable/max_level_1"
+        android:contentDescription="Maxxi Mascot" />
+
+    <!-- Dynamic streak count & fire symbol (top-center, transparent natural blend, no black box) -->
+    <LinearLayout
+        android:id="@+id/widget_streak_container"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="8dp"
+        android:orientation="horizontal"
         android:gravity="center_vertical">
 
-        <!-- Top Left: Flame icon + large bold Streak Number -->
+        <TextView
+            android:id="@+id/widget_fire_symbol"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="🔥"
+            android:textSize="16sp"
+            android:includeFontPadding="false"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="4" />
+
         <TextView
             android:id="@+id/widget_streak_count"
             android:layout_width="wrap_content"
+            android:layout_marginStart="4dp"
             android:layout_height="wrap_content"
-            android:text="🔥 0"
+            android:text="0"
             android:textColor="#FFFFFF"
-            android:textSize="26sp"
+            android:textSize="16sp"
             android:textStyle="bold"
             android:fontFamily="sans-serif-black"
-            android:includeFontPadding="false" />
-
-        <!-- Left Side: Short status quote (2 lines max, bold white text) -->
-        <TextView
-            android:id="@+id/widget_status_text"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:text="Come back soon!"
-            android:textColor="#FFFFFF"
-            android:textSize="17sp"
-            android:textStyle="bold"
-            android:fontFamily="sans-serif"
-            android:maxLines="2"
-            android:ellipsize="end"
-            android:lineSpacingExtra="2dp"
-            android:includeFontPadding="false" />
+            android:includeFontPadding="false"
+            android:shadowColor="#CC000000"
+            android:shadowDx="0"
+            android:shadowDy="2"
+            android:shadowRadius="4" />
     </LinearLayout>
 
-    <!-- Right Side: Transparent PNG of the 3D character (max_level_X.png) -->
-    <ImageView
-        android:id="@+id/widget_mascot_image"
-        android:layout_width="100dp"
-        android:layout_height="match_parent"
-        android:layout_gravity="center_vertical"
-        android:scaleType="fitCenter"
-        android:src="@drawable/max_level_1"
-        android:contentDescription="Mascot Max" />
-
-</LinearLayout>
+</FrameLayout>

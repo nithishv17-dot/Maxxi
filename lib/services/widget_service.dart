@@ -12,12 +12,20 @@ class WidgetService {
     if (kIsWeb) return; // Native home widgets are Android/mobile-only
     try {
       await HomeWidget.saveWidgetData<int>(
+        'streak_count',
+        streakCount,
+      );
+      await HomeWidget.saveWidgetData<int>(
         AppConstants.keyStreakCount,
         streakCount,
       );
       await HomeWidget.saveWidgetData<String>(
         AppConstants.keyWidgetStatusText,
         config.statusText,
+      );
+      await HomeWidget.saveWidgetData<int>(
+        'level',
+        config.levelNumber,
       );
       await HomeWidget.saveWidgetData<int>(
         AppConstants.keyWidgetLevel,
@@ -34,6 +42,10 @@ class WidgetService {
       await HomeWidget.saveWidgetData<String>(
         AppConstants.keyWidgetAsset,
         config.drawableName,
+      );
+      await HomeWidget.saveWidgetData<bool>(
+        'is_completed_today',
+        isCompletedToday,
       );
       await HomeWidget.saveWidgetData<bool>(
         AppConstants.keyIsCompletedToday,

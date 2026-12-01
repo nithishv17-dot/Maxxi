@@ -15,140 +15,167 @@ class StreakWidgetPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 4x2 Widget representation: rounded corners (20dp), no glow/neon, clean layout
+    // 2:1 Aspect Ratio (2x1 grid size) widget preview with locked 20dp corners
     final isLevel6 = config.level == RageLevel.level6;
+    final isCompleted = config.level == RageLevel.completed;
 
-    final decoration = BoxDecoration(
-      color: isLevel6 ? null : config.backgroundColor,
-      gradient: isLevel6
-          ? const LinearGradient(
-              colors: [Color(0xFF1C0A00), Color(0xFFEA580C)],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            )
-          : null,
-      borderRadius: BorderRadius.circular(20),
-      // STRICT: Clean rounded corners (20dp radius), NO outer glow, NO neon borders
-      boxShadow: const [
-        BoxShadow(
-          color: Colors.black45,
-          blurRadius: 12,
-          offset: Offset(0, 4),
-        ),
-      ],
-    );
-
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(20),
-      child: Container(
-        height: 140,
-        width: double.infinity,
-        decoration: decoration,
-        padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            // Left Content: Flame + Streak count on top, short status quote below
-            Expanded(
-              flex: 3,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  // Top: Flame icon + large bold Streak Number
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Text(
-                        '🔥',
-                        style: TextStyle(fontSize: 26),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        '$streakCount',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 28,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 6, vertical: 2),
-                        decoration: BoxDecoration(
-                          color: Colors.black26,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        child: Text(
-                          config.level == RageLevel.completed
-                              ? 'SAFE'
-                              : 'LVL ${config.levelNumber}',
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.9),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-
-                  // Left Side: Short status quote (2 lines max, bold white text)
-                  Text(
-                    config.statusText,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 18,
-                      fontWeight: FontWeight.w900,
-                      height: 1.15,
-                    ),
-                  ),
-
-                  // Subtext prompt
-                  Text(
-                    config.subText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.75),
-                      fontSize: 11,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ],
+    return AspectRatio(
+      aspectRatio: 2.0,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          width: double.infinity,
+          decoration: BoxDecoration(
+            color: isLevel6 ? null : config.backgroundColor,
+            gradient: isLevel6
+                ? const LinearGradient(
+                    colors: [Color(0xFF1C0A00), Color(0xFFEA580C)],
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                  )
+                : null,
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: const [
+              BoxShadow(
+                color: Colors.black45,
+                blurRadius: 12,
+                offset: Offset(0, 4),
               ),
-            ),
-
-            const SizedBox(width: 8),
-
-            // Right Side: Transparent PNG of the 3D character (max_level_X.png)
-            Expanded(
-              flex: 2,
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: SizedBox(
-                  height: 112,
-                  child: Image.asset(
-                    config.assetPath,
-                    fit: BoxFit.contain,
-                    errorBuilder: (context, error, stackTrace) {
-                      return const Icon(
+            ],
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(20),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                // 1. Fixed presentation level artwork (locked aspect ratio, no resizing distortion/clipping)
+                Image.asset(
+                  config.assetPath,
+                  fit: BoxFit.contain,
+                  errorBuilder: (context, error, stackTrace) {
+                    return Container(
+                      color: config.backgroundColor,
+                      child: const Icon(
                         Icons.fitness_center,
                         size: 64,
                         color: Colors.white70,
-                      );
-                    },
+                      ),
+                    );
+                  },
+                ),
+
+                // 2. Dynamic Streak Count & Fire Symbol (Top-Center, transparent natural blend, no black box)
+                Positioned(
+                  top: 10,
+                  left: 0,
+                  right: 0,
+                  child: Center(
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        const Text(
+                          '🔥',
+                          style: TextStyle(
+                            fontSize: 22,
+                            shadows: [
+                              Shadow(
+                                color: Colors.black87,
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '$streakCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.5,
+                            shadows: [
+                              Shadow(
+                                color: Colors.black87,
+                                blurRadius: 8,
+                                offset: Offset(0, 2),
+                              ),
+                              Shadow(
+                                color: Colors.black,
+                                blurRadius: 3,
+                                offset: Offset(0, 1),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
-              ),
+
+                // 3. Subtle bottom gradient overlay for status text and level badge readability
+                Positioned(
+                  bottom: 0,
+                  left: 0,
+                  right: 0,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        colors: [Colors.transparent, Colors.black87],
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            config.statusText,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w800,
+                              shadows: [
+                                Shadow(
+                                  color: Colors.black,
+                                  blurRadius: 4,
+                                  offset: Offset(0, 1),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 6, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.2),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            isCompleted ? 'SAFE' : 'LVL ${config.levelNumber}',
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.95),
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.5,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );
