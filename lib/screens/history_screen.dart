@@ -3,7 +3,9 @@ import 'package:intl/intl.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/workout_entry.dart';
+import '../../models/weekly_checkin.dart';
 import '../../services/database_service.dart';
+import '../../services/photo_storage_service.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -17,6 +19,7 @@ class _HistoryScreenState extends State<HistoryScreen> {
   DateTime _selectedMonth = DateTime.now();
   Set<String> _completedDates = {};
   List<WorkoutEntry> _recentWorkouts = [];
+  List<WeeklyCheckIn> _weeklyCheckIns = [];
   int _totalWorkoutsCount = 0;
   bool _loading = true;
 
@@ -31,12 +34,14 @@ class _HistoryScreenState extends State<HistoryScreen> {
     final dates = await _db.getCompletedDates();
     final count = await _db.getTotalWorkoutsCount();
     final recent = await _db.getAllWorkouts(limit: 20);
+    final checkIns = await _db.getAllWeeklyCheckIns(limit: 20);
 
     if (mounted) {
       setState(() {
         _completedDates = dates;
         _totalWorkoutsCount = count;
         _recentWorkouts = recent;
+        _weeklyCheckIns = checkIns;
         _loading = false;
       });
     }
@@ -165,6 +170,22 @@ class _HistoryScreenState extends State<HistoryScreen> {
                 ),
 
                 const SizedBox(height: 24),
+
+                // Weekly Check-Ins Section
+                if (_weeklyCheckIns.isNotEmpty) ...[
+                  const Text(
+                    'Weekly Check-Ins',
+                    style: TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  ..._weeklyCheckIns
+                      .map((checkIn) => _WeeklyCheckInItem(checkIn: checkIn)),
+                  const SizedBox(height: 20),
+                ],
 
                 // Recent Workout Entries
                 const Text(
@@ -341,19 +362,19 @@ class _RecentWorkoutItem extends StatelessWidget {
     IconData badgeIcon = Icons.fitness_center_rounded;
 
     switch (entry.category) {
-      case WorkoutCategory.strength:
+      case WorkoutCategory.chestTriceps:
         badgeColor = const Color(0xFFFF6B00);
         badgeIcon = Icons.fitness_center_rounded;
         break;
-      case WorkoutCategory.cardio:
+      case WorkoutCategory.backBiceps:
+        badgeColor = const Color(0xFF3B82F6);
+        badgeIcon = Icons.accessibility_new_rounded;
+        break;
+      case WorkoutCategory.shoulderCardio:
         badgeColor = const Color(0xFFEF4444);
         badgeIcon = Icons.directions_run_rounded;
         break;
-      case WorkoutCategory.core:
-        badgeColor = const Color(0xFFF59E0B);
-        badgeIcon = Icons.shield_rounded;
-        break;
-      case WorkoutCategory.walk:
+      case WorkoutCategory.legsForearms:
         badgeColor = const Color(0xFF10B981);
         badgeIcon = Icons.directions_walk_rounded;
         break;
@@ -413,6 +434,79 @@ class _RecentWorkoutItem extends StatelessWidget {
               'Logged',
               style: TextStyle(
                 color: Color(0xFF10B981),
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _WeeklyCheckInItem extends StatelessWidget {
+  final WeeklyCheckIn checkIn;
+
+  const _WeeklyCheckInItem({required this.checkIn});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: AppTheme.surfaceCard,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.borderHighlight, width: 1),
+      ),
+      child: Row(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(10),
+            child: SizedBox(
+              width: 50,
+              height: 50,
+              child: PhotoStorageService.buildPhotoWidget(
+                checkIn.bodyPhotoPath,
+                fit: BoxFit.cover,
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  checkIn.formattedWeight,
+                  style: const TextStyle(
+                    color: AppTheme.textPrimary,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w900,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  DateFormat('EEE, MMM d, yyyy').format(checkIn.timestamp),
+                  style: const TextStyle(
+                    color: AppTheme.textMuted,
+                    fontSize: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            decoration: BoxDecoration(
+              color: AppTheme.accentSubtle,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              checkIn.weightSourceLabel,
+              style: const TextStyle(
+                color: AppTheme.primaryAccent,
                 fontSize: 11,
                 fontWeight: FontWeight.w700,
               ),

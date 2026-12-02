@@ -4,6 +4,7 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/escalation_level.dart';
 import '../../services/streak_service.dart';
+import 'weekly_checkin_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -100,7 +101,7 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Between this hour and 11:59 PM, Max will escalate his rage from Level 1 to Level 6 if today is incomplete.',
+                      'Between this hour and 11:59 PM, Max will escalate his rage from Level 1 to Level 5 if today is incomplete.',
                       style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                     ),
                     const SizedBox(height: 16),
@@ -135,7 +136,7 @@ class SettingsScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'Tap any level below to instantly test and push that exact anger level to both the Home Screen preview and the Android Native 4x2 Widget.',
+                      'Tap any level below to instantly test and push that exact anger level to both the Home Screen preview and the Android Native 2x1 Widget.',
                       style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                     ),
                     const SizedBox(height: 16),
@@ -193,23 +194,13 @@ class SettingsScreen extends StatelessWidget {
                     const SizedBox(height: 8),
                     _TestLevelButton(
                       levelNumber: 5,
-                      label: 'Level 5: 8:00 PM ("GO TO THE GYM NOW!")',
+                      label: 'Level 5: 8:00 PM - 11:59 PM ("GO TO THE GYM NOW!")',
                       colorHex: '#7F1D1D',
                       color: const Color(0xFF7F1D1D),
+                      gradientEndColor: const Color(0xFFEA580C),
                       active:
                           streakService.currentLevel.level == RageLevel.level5,
                       onTap: () => _testLevel(context, streakService, 5),
-                    ),
-                    const SizedBox(height: 8),
-                    _TestLevelButton(
-                      levelNumber: 6,
-                      label: 'Level 6: 10:00 PM ("STREAK IS ON FIRE!")',
-                      colorHex: '#1C0A00',
-                      color: const Color(0xFF1C0A00),
-                      gradientEndColor: const Color(0xFFEA580C),
-                      active:
-                          streakService.currentLevel.level == RageLevel.level6,
-                      onTap: () => _testLevel(context, streakService, 6),
                     ),
 
                     const SizedBox(height: 16),
@@ -252,6 +243,86 @@ class SettingsScreen extends StatelessWidget {
 
               const SizedBox(height: 24),
 
+              // Weekly Check-In Reminder Tester
+              _SectionHeader(title: '7th-Day Check-In Flow'),
+              Container(
+                padding: const EdgeInsets.all(18),
+                decoration: BoxDecoration(
+                  color: AppTheme.surfaceCard,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: AppTheme.borderSubtle, width: 1),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      streakService.isWeeklyCheckInDue
+                          ? 'Weekly Check-In is currently DUE (Day ${streakService.checkInCycleDay}). Reminders recur until completed.'
+                          : 'Next check-in reminder in ${streakService.daysUntilNextCheckIn} day(s).',
+                      style: const TextStyle(color: AppTheme.textMuted, fontSize: 12),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              side: const BorderSide(color: AppTheme.primaryAccent),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            icon: const Icon(Icons.notifications_active_rounded,
+                                color: AppTheme.primaryAccent, size: 18),
+                            label: const Text(
+                              'Simulate Day 7',
+                              style: TextStyle(
+                                color: AppTheme.primaryAccent,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                            ),
+                            onPressed: () {
+                              streakService.simulateWeeklyCheckInDue();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                      'Simulated 7th-day reminder! Check Home Screen or notification.'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: ElevatedButton.icon(
+                            style: ElevatedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                            ),
+                            icon: const Icon(Icons.camera_alt_rounded, size: 18),
+                            label: const Text(
+                              'Open Check-In',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute(
+                                  fullscreenDialog: true,
+                                  builder: (_) => const WeeklyCheckInScreen(),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+
+              const SizedBox(height: 24),
+
               // About Section
               _SectionHeader(title: 'App & Mascot Info'),
               Container(
@@ -267,7 +338,7 @@ class SettingsScreen extends StatelessWidget {
                     const Divider(color: AppTheme.borderSubtle, height: 20),
                     _InfoRow(label: 'Accountability Mascot', value: AppConstants.mascotName),
                     const Divider(color: AppTheme.borderSubtle, height: 20),
-                    _InfoRow(label: 'Home Widget', value: '4x2 Grid (Native XML)'),
+                    _InfoRow(label: 'Home Widget', value: '2x1 Grid (Native XML)'),
                     const Divider(color: AppTheme.borderSubtle, height: 20),
                     _InfoRow(label: 'Storage Mode', value: '100% Offline (SQLite + Prefs)'),
                   ],

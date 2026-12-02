@@ -102,28 +102,28 @@ class WorkoutLoggingPanel extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // 4 Clean Workout Buttons
+          // 4 Clean Workout Split Buttons
           Row(
             children: [
               Expanded(
                 child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.strength,
-                  title: 'Strength',
-                  subtitle: 'Weights & Lifts',
+                  category: WorkoutCategory.chestTriceps,
+                  title: 'Chest & Triceps',
+                  subtitle: 'Push & Press',
                   icon: Icons.fitness_center_rounded,
                   accentColor: const Color(0xFFFF6B00),
-                  onTap: () => onLogWorkout(WorkoutCategory.strength),
+                  onTap: () => onLogWorkout(WorkoutCategory.chestTriceps),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.cardio,
-                  title: 'Cardio',
-                  subtitle: 'Run & HIIT',
-                  icon: Icons.directions_run_rounded,
-                  accentColor: const Color(0xFFEF4444),
-                  onTap: () => onLogWorkout(WorkoutCategory.cardio),
+                  category: WorkoutCategory.backBiceps,
+                  title: 'Back & Biceps',
+                  subtitle: 'Pull & Rows',
+                  icon: Icons.accessibility_new_rounded,
+                  accentColor: const Color(0xFF3B82F6),
+                  onTap: () => onLogWorkout(WorkoutCategory.backBiceps),
                 ),
               ),
             ],
@@ -133,23 +133,23 @@ class WorkoutLoggingPanel extends StatelessWidget {
             children: [
               Expanded(
                 child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.core,
-                  title: 'Core / Abs',
-                  subtitle: 'Planks & Core',
-                  icon: Icons.shield_rounded,
-                  accentColor: const Color(0xFFF59E0B),
-                  onTap: () => onLogWorkout(WorkoutCategory.core),
+                  category: WorkoutCategory.shoulderCardio,
+                  title: 'Shoulder & Cardio',
+                  subtitle: 'Delts & Conditioning',
+                  icon: Icons.directions_run_rounded,
+                  accentColor: const Color(0xFFEF4444),
+                  onTap: () => onLogWorkout(WorkoutCategory.shoulderCardio),
                 ),
               ),
               const SizedBox(width: 12),
               Expanded(
                 child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.walk,
-                  title: 'Walk / Mobility',
-                  subtitle: 'Steps & Stretch',
+                  category: WorkoutCategory.legsForearms,
+                  title: 'Legs & Forearms',
+                  subtitle: 'Squats & Grip',
                   icon: Icons.directions_walk_rounded,
                   accentColor: const Color(0xFF10B981),
-                  onTap: () => onLogWorkout(WorkoutCategory.walk),
+                  onTap: () => onLogWorkout(WorkoutCategory.legsForearms),
                 ),
               ),
             ],

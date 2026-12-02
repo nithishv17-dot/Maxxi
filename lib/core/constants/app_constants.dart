@@ -12,11 +12,20 @@ class AppConstants {
   static const String keyWidgetColorHex = 'widget_color_hex';
   static const String keyWidgetGradientHex = 'widget_gradient_hex';
   static const String keyWidgetAsset = 'widget_asset';
+  static const String keyWidgetBgAsset = 'widget_bg_asset';
+  static const String keyWidgetCharacterAsset = 'widget_character_asset';
   static const String keyIsCompletedToday = 'widget_is_completed_today';
   static const String keyLastCompletedDate = 'widget_last_completed_date';
   static const String keyEscalationStartHour = 'pref_escalation_start_hour';
   static const String keyHourlyNotificationsEnabled = 'pref_hourly_notifications_enabled';
   static const String keyDeepLinkPayload = 'reprage://log_workout';
+  static const String keyCheckInDeepLinkPayload = 'reprage://weekly_checkin';
+
+  // Weekly Check-In & Reminder keys
+  static const String keyCheckInCycleStartDate = 'pref_checkin_cycle_start_date';
+  static const String keyLastWeeklyCheckInDate = 'pref_last_weekly_checkin_date';
+  static const String keyLastCheckInReminderTs = 'pref_last_checkin_reminder_ts';
+  static const String keyWidgetCheckInDue = 'widget_checkin_due';
 
   // Workmanager background task
   static const String backgroundTaskHourlyCheck = 'com.reprage.hourly_escalation_check';
@@ -25,53 +34,59 @@ class AppConstants {
   // Default values
   static const int defaultEscalationStartHour = 16; // 4:00 PM
   static const int defaultCutoffHour = 22; // 10:00 PM
+  static const int weeklyCheckInIntervalDays = 7;
+  static const Duration recurringCheckInReminderCooldown = Duration(hours: 2);
 }
 
 enum WorkoutCategory {
-  strength,
-  cardio,
-  core,
-  walk,
+  chestTriceps,
+  backBiceps,
+  shoulderCardio,
+  legsForearms,
 }
 
 extension WorkoutCategoryExtension on WorkoutCategory {
   String get displayName {
     switch (this) {
-      case WorkoutCategory.strength:
-        return 'Strength';
-      case WorkoutCategory.cardio:
-        return 'Cardio';
-      case WorkoutCategory.core:
-        return 'Core / Abs';
-      case WorkoutCategory.walk:
-        return 'Mobility / Walk';
+      case WorkoutCategory.chestTriceps:
+        return 'Chest & Triceps';
+      case WorkoutCategory.backBiceps:
+        return 'Back & Biceps';
+      case WorkoutCategory.shoulderCardio:
+        return 'Shoulder & Cardio';
+      case WorkoutCategory.legsForearms:
+        return 'Legs & Forearms';
     }
   }
 
   String get id {
     switch (this) {
-      case WorkoutCategory.strength:
-        return 'strength';
-      case WorkoutCategory.cardio:
-        return 'cardio';
-      case WorkoutCategory.core:
-        return 'core';
-      case WorkoutCategory.walk:
-        return 'walk';
+      case WorkoutCategory.chestTriceps:
+        return 'chest_triceps';
+      case WorkoutCategory.backBiceps:
+        return 'back_biceps';
+      case WorkoutCategory.shoulderCardio:
+        return 'shoulder_cardio';
+      case WorkoutCategory.legsForearms:
+        return 'legs_forearms';
     }
   }
 
   static WorkoutCategory fromId(String id) {
     switch (id) {
+      case 'chest_triceps':
       case 'strength':
-        return WorkoutCategory.strength;
-      case 'cardio':
-        return WorkoutCategory.cardio;
+        return WorkoutCategory.chestTriceps;
+      case 'back_biceps':
       case 'core':
-        return WorkoutCategory.core;
+        return WorkoutCategory.backBiceps;
+      case 'shoulder_cardio':
+      case 'cardio':
+        return WorkoutCategory.shoulderCardio;
+      case 'legs_forearms':
       case 'walk':
       default:
-        return WorkoutCategory.walk;
+        return WorkoutCategory.legsForearms;
     }
   }
 }

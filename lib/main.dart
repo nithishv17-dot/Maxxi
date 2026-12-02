@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +11,7 @@ import 'services/notification_service.dart';
 import 'services/background_worker.dart';
 import 'services/streak_service.dart';
 import 'screens/main_navigation_screen.dart';
+import 'screens/weekly_checkin_screen.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,7 +36,7 @@ void main() async {
     await NotificationService().init();
   }
 
-  // Initialize background Workmanager for hourly escalation checks on mobile
+  // Initialize background Workmanager for hourly escalation & 7th-day check-in reminders
   if (!kIsWeb) {
     await BackgroundWorkerManager.initialize();
   }
@@ -66,34 +68,73 @@ class RepRageApp extends StatefulWidget {
 
 class _RepRageAppState extends State<RepRageApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
+  StreamSubscription<String>? _notificationTapSub;
 
   @override
   void initState() {
     super.initState();
     _setupWidgetLaunchListener();
+    _setupNotificationLaunchListener();
+  }
+
+  @override
+  void dispose() {
+    _notificationTapSub?.cancel();
+    super.dispose();
   }
 
   void _setupWidgetLaunchListener() {
     if (kIsWeb) return;
 
-    // Check if the app was launched by tapping the 4x2 Home Screen Widget
+    // Check if the app was launched by tapping the 2x1 Home Screen Widget
     HomeWidget.initiallyLaunchedFromHomeWidget().then((uri) {
       if (uri != null) {
-        _handleWidgetUri(uri);
+        _handleDeepLinkUri(uri);
       }
     });
 
     // Listen for widget clicks while app is in background or foreground
     HomeWidget.widgetClicked.listen((uri) {
       if (uri != null) {
-        _handleWidgetUri(uri);
+        _handleDeepLinkUri(uri);
       }
     });
   }
 
-  void _handleWidgetUri(Uri uri) {
+  void _setupNotificationLaunchListener() {
+    if (kIsWeb) return;
+
+    final pending = NotificationService().consumePendingLaunchPayload();
+    if (pending != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _handlePayload(pending);
+      });
+    }
+
+    _notificationTapSub =
+        NotificationService().tapPayloadStream.listen(_handlePayload);
+  }
+
+  void _handlePayload(String payload) {
+    final uri = Uri.tryParse(payload);
+    if (uri != null) {
+      _handleDeepLinkUri(uri);
+    }
+  }
+
+  void _handleDeepLinkUri(Uri uri) {
+    if (uri.host == 'weekly_checkin' ||
+        uri.toString() == AppConstants.keyCheckInDeepLinkPayload) {
+      _navigatorKey.currentState?.push(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => const WeeklyCheckInScreen(),
+        ),
+      );
+      return;
+    }
+
     // Tapping anywhere on the widget launches the app directly to workout logging
-    // Ensure we are on the Home screen tab
     _navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute(
         builder: (_) => const MainNavigationScreen(initialIndex: 0),

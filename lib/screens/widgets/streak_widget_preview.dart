@@ -15,27 +15,27 @@ class StreakWidgetPreview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // 2:1 Aspect Ratio (2x1 grid size) widget preview with locked 20dp corners
-    final isLevel6 = config.level == RageLevel.level6;
+    // Strict 2:1 Aspect Ratio with Duolingo-style large pill corners (24dp / ~42px)
+    final isLevel5 = config.level == RageLevel.level5;
     final isCompleted = config.level == RageLevel.completed;
 
     return AspectRatio(
       aspectRatio: 2.0,
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(24),
         child: Container(
           width: double.infinity,
           decoration: BoxDecoration(
-            color: isLevel6 ? null : config.backgroundColor,
-            gradient: isLevel6
-                ? const LinearGradient(
-                    colors: [Color(0xFF1C0A00), Color(0xFFEA580C)],
+            color: isLevel5 ? null : config.backgroundColor,
+            gradient: isLevel5 && config.gradientEndColor != null
+                ? LinearGradient(
+                    colors: [config.backgroundColor, config.gradientEndColor!],
                     begin: Alignment.topLeft,
                     end: Alignment.bottomRight,
                   )
                 : null,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(24),
             boxShadow: const [
               BoxShadow(
                 color: Colors.black45,
@@ -45,29 +45,102 @@ class StreakWidgetPreview extends StatelessWidget {
             ],
           ),
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(24),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                // 1. Fixed presentation level artwork (locked aspect ratio, no resizing distortion/clipping)
+                // 1. Base Layer: Background asset scaled cleanly with centerCrop (BoxFit.cover)
                 Image.asset(
-                  config.assetPath,
-                  fit: BoxFit.contain,
+                  config.bgAssetPath,
+                  fit: BoxFit.cover,
+                  alignment: Alignment.center,
                   errorBuilder: (context, error, stackTrace) {
-                    return Container(
-                      color: config.backgroundColor,
-                      child: const Icon(
-                        Icons.fitness_center,
-                        size: 64,
-                        color: Colors.white70,
-                      ),
-                    );
+                    return Container(color: config.backgroundColor);
                   },
                 ),
 
-                // 2. Dynamic Streak Count & Fire Symbol (Top-Center, transparent natural blend, no black box)
+                // 2. Zones 2 & 3: Middle-Left Caption + Larger Bottom-Right Character (~46% width)
+                Row(
+                  children: [
+                    // Zone 2: Middle-Left Caption Text (compact ~23% smaller font, generous breathing room)
+                    Expanded(
+                      flex: 108,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 20, 10, 10),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              isCompleted
+                                  ? 'SAFE'
+                                  : 'LVL ${config.levelNumber}',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.82),
+                                fontSize: 9,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 0.6,
+                                shadows: const [
+                                  Shadow(
+                                    color: Colors.black87,
+                                    blurRadius: 4,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              config.statusText,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w900,
+                                height: 1.15,
+                                shadows: [
+                                  Shadow(
+                                    color: Colors.black,
+                                    blurRadius: 6,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+
+                    // Zone 3: Bottom-Right Character Layer (~46% width, flush bottom, center-right)
+                    Expanded(
+                      flex: 92,
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 6, right: 6),
+                        child: Align(
+                          alignment: Alignment.bottomRight,
+                          child: Image.asset(
+                            config.characterAssetPath,
+                            fit: BoxFit.contain,
+                            alignment: Alignment.bottomRight,
+                            errorBuilder: (context, error, stackTrace) {
+                              return const Icon(
+                                Icons.fitness_center,
+                                size: 48,
+                                color: Colors.white70,
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+
+                // Zone 1: Top-Center Dynamic Streak Count & Fire Icon (layered cleanly above character)
                 Positioned(
-                  top: 10,
+                  top: 8,
                   left: 0,
                   right: 0,
                   child: Center(
@@ -78,7 +151,7 @@ class StreakWidgetPreview extends StatelessWidget {
                         const Text(
                           '🔥',
                           style: TextStyle(
-                            fontSize: 22,
+                            fontSize: 16,
                             shadows: [
                               Shadow(
                                 color: Colors.black87,
@@ -93,9 +166,9 @@ class StreakWidgetPreview extends StatelessWidget {
                           '$streakCount',
                           style: const TextStyle(
                             color: Colors.white,
-                            fontSize: 22,
+                            fontSize: 17,
                             fontWeight: FontWeight.w900,
-                            letterSpacing: -0.5,
+                            letterSpacing: -0.3,
                             shadows: [
                               Shadow(
                                 color: Colors.black87,
@@ -108,65 +181,6 @@ class StreakWidgetPreview extends StatelessWidget {
                                 offset: Offset(0, 1),
                               ),
                             ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-
-                // 3. Subtle bottom gradient overlay for status text and level badge readability
-                Positioned(
-                  bottom: 0,
-                  left: 0,
-                  right: 0,
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    decoration: const BoxDecoration(
-                      gradient: LinearGradient(
-                        colors: [Colors.transparent, Colors.black87],
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            config.statusText,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 13,
-                              fontWeight: FontWeight.w800,
-                              shadows: [
-                                Shadow(
-                                  color: Colors.black,
-                                  blurRadius: 4,
-                                  offset: Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.2),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            isCompleted ? 'SAFE' : 'LVL ${config.levelNumber}',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.95),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 0.5,
-                            ),
                           ),
                         ),
                       ],

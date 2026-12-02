@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import '../models/workout_entry.dart';
+import '../models/weekly_checkin.dart';
 
 class DatabaseService {
   static final DatabaseService _instance = DatabaseService._internal();
@@ -12,6 +13,7 @@ class DatabaseService {
 
   Database? _db;
   static const String _webStorageKey = 'reprage_web_workouts';
+  static const String _webCheckInsStorageKey = 'reprage_web_checkins';
 
   /// Initializes database storage safely on both Native (SQLite) and Web (SharedPreferences)
   Future<void> init() async {
@@ -48,7 +50,7 @@ class DatabaseService {
 
     return await openDatabase(
       path,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE workouts (
@@ -62,8 +64,34 @@ class DatabaseService {
         await db.execute('''
           CREATE INDEX idx_workouts_date ON workouts (date_string)
         ''');
+        await _createWeeklyCheckInsTable(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createWeeklyCheckInsTable(db);
+        }
       },
     );
+  }
+
+  Future<void> _createWeeklyCheckInsTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS weekly_checkins (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date_string TEXT NOT NULL,
+        timestamp TEXT NOT NULL,
+        weight_value REAL NOT NULL,
+        weight_unit TEXT NOT NULL,
+        weight_source TEXT NOT NULL,
+        body_photo_path TEXT NOT NULL,
+        scale_photo_path TEXT,
+        notes TEXT,
+        streak_at_checkin INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    await db.execute('''
+      CREATE INDEX IF NOT EXISTS idx_checkins_date ON weekly_checkins (date_string)
+    ''');
   }
 
   Future<int> insertWorkout(WorkoutEntry entry) async {
@@ -203,5 +231,92 @@ class DatabaseService {
       return res.map((m) => WorkoutEntry.fromMap(m)).toList();
     }
     return [];
+  }
+
+  Future<String?> getEarliestWorkoutDate() async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webStorageKey) ?? [];
+      if (list.isEmpty) return null;
+      String? earliest;
+      for (final item in list) {
+        final map = jsonDecode(item) as Map<String, dynamic>;
+        final date = map['date_string'] as String?;
+        if (date != null && (earliest == null || date.compareTo(earliest) < 0)) {
+          earliest = date;
+        }
+      }
+      return earliest;
+    }
+
+    final db = await database;
+    if (db != null) {
+      final res = await db.rawQuery(
+        'SELECT MIN(date_string) as earliest_date FROM workouts',
+      );
+      if (res.isNotEmpty) {
+        return res.first['earliest_date'] as String?;
+      }
+    }
+    return null;
+  }
+
+  Future<int> insertWeeklyCheckIn(WeeklyCheckIn checkIn) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webCheckInsStorageKey) ?? [];
+      final id = DateTime.now().millisecondsSinceEpoch;
+      final saved = WeeklyCheckIn(
+        id: id,
+        dateString: checkIn.dateString,
+        timestamp: checkIn.timestamp,
+        weightValue: checkIn.weightValue,
+        weightUnit: checkIn.weightUnit,
+        weightSource: checkIn.weightSource,
+        bodyPhotoPath: checkIn.bodyPhotoPath,
+        scalePhotoPath: checkIn.scalePhotoPath,
+        notes: checkIn.notes,
+        streakAtCheckIn: checkIn.streakAtCheckIn,
+      );
+      list.add(jsonEncode(saved.toMap()));
+      await prefs.setStringList(_webCheckInsStorageKey, list);
+      return id;
+    }
+
+    final db = await database;
+    if (db != null) {
+      return await db.insert('weekly_checkins', checkIn.toMap());
+    }
+    return 0;
+  }
+
+  Future<List<WeeklyCheckIn>> getAllWeeklyCheckIns({int limit = 50}) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final list = prefs.getStringList(_webCheckInsStorageKey) ?? [];
+      final items = <WeeklyCheckIn>[];
+      for (final item in list) {
+        final map = jsonDecode(item) as Map<String, dynamic>;
+        items.add(WeeklyCheckIn.fromMap(map));
+      }
+      items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+      return items.take(limit).toList();
+    }
+
+    final db = await database;
+    if (db != null) {
+      final res = await db.query(
+        'weekly_checkins',
+        orderBy: 'timestamp DESC',
+        limit: limit,
+      );
+      return res.map((m) => WeeklyCheckIn.fromMap(m)).toList();
+    }
+    return [];
+  }
+
+  Future<WeeklyCheckIn?> getLatestWeeklyCheckIn() async {
+    final list = await getAllWeeklyCheckIns(limit: 1);
+    return list.isNotEmpty ? list.first : null;
   }
 }

@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reprage/models/escalation_level.dart';
 import 'package:reprage/models/workout_entry.dart';
+import 'package:reprage/models/weekly_checkin.dart';
 import 'package:reprage/core/constants/app_constants.dart';
 import 'package:reprage/services/database_service.dart';
+import 'package:reprage/services/streak_service.dart';
+import 'package:reprage/services/weight_ocr_service.dart';
 import 'package:reprage/screens/widgets/streak_widget_preview.dart';
+import 'package:reprage/screens/weekly_checkin_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -81,42 +86,47 @@ void main() {
       expect(config.colorHex, '#9A3412');
     });
 
-    test('Level 5 between 8:00 PM and 9:59 PM (20:00 - 21:59)', () {
-      final now = DateTime(2026, 11, 26, 20, 30);
-      final config = EscalationConfig.calculate(
+    test('Level 5 between 8:00 PM and 11:59 PM (20:00 - 23:59)', () {
+      final eightPm = DateTime(2026, 11, 26, 20, 30);
+      final configEight = EscalationConfig.calculate(
         isCompletedToday: false,
-        now: now,
+        now: eightPm,
         startHour: 16,
       );
-      expect(config.level, RageLevel.level5);
-      expect(config.statusText, 'GO TO THE GYM NOW!');
-      expect(config.colorHex, '#7F1D1D');
+      expect(configEight.level, RageLevel.level5);
+      expect(configEight.statusText, 'GO TO THE GYM NOW!');
+      expect(configEight.colorHex, '#7F1D1D');
+
+      final lateNight = DateTime(2026, 11, 26, 23, 45);
+      final configLate = EscalationConfig.calculate(
+        isCompletedToday: false,
+        now: lateNight,
+        startHour: 16,
+      );
+      expect(configLate.level, RageLevel.level5);
+      expect(configLate.bgDrawableName, 'level_5_bg');
+      expect(configLate.characterDrawableName, 'ch_level_5');
     });
 
-    test('Level 6 between 10:00 PM and 11:59 PM (22:00 - 23:59)', () {
-      final now = DateTime(2026, 11, 26, 22, 10);
-      final config = EscalationConfig.calculate(
-        isCompletedToday: false,
-        now: now,
-        startHour: 16,
-      );
-      expect(config.level, RageLevel.level6);
-      expect(config.statusText, 'STREAK IS ON FIRE!');
-      expect(config.colorHex, '#1C0A00');
-      expect(config.gradientHex, '#EA580C');
+    test('Levels 3-5 map cleanly to level_3_bg..level_5_bg assets', () {
+      expect(EscalationConfig.level3.bgDrawableName, 'level_3_bg');
+      expect(EscalationConfig.level4.bgDrawableName, 'level_4_bg');
+      expect(EscalationConfig.level5.bgDrawableName, 'level_5_bg');
+      expect(EscalationConfig.fromLevelNumber(5).level, RageLevel.level5);
     });
   });
 
   group('RepRage Workout Categories', () {
-    test('Categories map to expected display names', () {
-      expect(WorkoutCategory.strength.displayName, 'Strength');
-      expect(WorkoutCategory.cardio.displayName, 'Cardio');
-      expect(WorkoutCategory.core.displayName, 'Core / Abs');
-      expect(WorkoutCategory.walk.displayName, 'Mobility / Walk');
+    test('Categories map to strictly four updated split display names', () {
+      expect(WorkoutCategory.values.length, 4);
+      expect(WorkoutCategory.chestTriceps.displayName, 'Chest & Triceps');
+      expect(WorkoutCategory.backBiceps.displayName, 'Back & Biceps');
+      expect(WorkoutCategory.shoulderCardio.displayName, 'Shoulder & Cardio');
+      expect(WorkoutCategory.legsForearms.displayName, 'Legs & Forearms');
     });
   });
 
-  group('4x2 Widget Preview Dynamic Streak Smoke Test', () {
+  group('2:1 Widget Preview Dynamic Streak Smoke Test', () {
     testWidgets('Renders dynamic streak count and status text cleanly for 8 days',
         (WidgetTester tester) async {
       await tester.pumpWidget(
@@ -134,6 +144,9 @@ void main() {
       expect(find.text('🔥'), findsOneWidget);
       expect(find.text('YOU PROMISED!'), findsOneWidget);
       expect(find.text('LVL 4'), findsOneWidget);
+
+      final aspect = tester.widget<AspectRatio>(find.byType(AspectRatio));
+      expect(aspect.aspectRatio, 2.0);
     });
 
     testWidgets('Renders dynamic streak count cleanly for 42 days safe',
@@ -156,14 +169,114 @@ void main() {
     });
   });
 
+  group('Weekly Check-In Schedule & OCR Extraction Tests', () {
+    test('Triggers on 7th day and continues recurring until check-in completed', () {
+      // Initial cycle starting 2026-11-20 -> Day 6 (2026-11-25) not due
+      expect(
+        WeeklyCheckInSchedule.isDue(
+          now: DateTime(2026, 11, 25, 18, 0),
+          cycleStartDateStr: '2026-11-20',
+          currentStreak: 6,
+        ),
+        isFalse,
+      );
+
+      // Day 7 (2026-11-26) -> DUE
+      expect(
+        WeeklyCheckInSchedule.isDue(
+          now: DateTime(2026, 11, 26, 9, 0),
+          cycleStartDateStr: '2026-11-20',
+          currentStreak: 6,
+        ),
+        isTrue,
+      );
+
+      // Day 9 (overdue) -> still DUE until completed
+      expect(
+        WeeklyCheckInSchedule.isDue(
+          now: DateTime(2026, 11, 28, 9, 0),
+          cycleStartDateStr: '2026-11-20',
+          currentStreak: 2,
+        ),
+        isTrue,
+      );
+
+      // After completion on 2026-11-26, next day (2026-11-27) is NOT due
+      expect(
+        WeeklyCheckInSchedule.isDue(
+          now: DateTime(2026, 11, 27, 9, 0),
+          lastCheckInDateStr: '2026-11-26',
+          currentStreak: 8,
+        ),
+        isFalse,
+      );
+
+      // 7 days after completion (2026-12-03) -> DUE again
+      expect(
+        WeeklyCheckInSchedule.isDue(
+          now: DateTime(2026, 12, 3, 9, 0),
+          lastCheckInDateStr: '2026-11-26',
+          currentStreak: 14,
+        ),
+        isTrue,
+      );
+    });
+
+    test('Parses scale weight accurately from OCR text formats', () {
+      final kgRes = WeightOcrService.parseWeightFromText('WEIGHT\n74.6 kg\nBMI 22.4');
+      expect(kgRes.hasDetection, isTrue);
+      expect(kgRes.weightValue, 74.6);
+      expect(kgRes.detectedUnit, 'kg');
+
+      final lbsRes = WeightOcrService.parseWeightFromText('165.8 lbs');
+      expect(lbsRes.hasDetection, isTrue);
+      expect(lbsRes.weightValue, 165.8);
+      expect(lbsRes.detectedUnit, 'lbs');
+
+      final commaRes = WeightOcrService.parseWeightFromText('68,4 kg');
+      expect(commaRes.hasDetection, isTrue);
+      expect(commaRes.weightValue, 68.4);
+    });
+
+    testWidgets('Full-screen WeeklyCheckInScreen renders swipe-to-camera flow',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final streakService = StreakService();
+      await tester.runAsync(() => streakService.init());
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: streakService,
+          child: MaterialApp(
+            home: WeeklyCheckInScreen(
+              availableCamerasLoader: () async => const [],
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Progress Check-In Required'), findsOneWidget);
+      expect(find.text('SWIPE INTO CAMERA'), findsOneWidget);
+
+      // Swipe left on PageView into the Camera page
+      await tester.drag(find.byType(PageView), const Offset(-400, 0));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+
+      expect(find.text('REQUIRED BODY PHOTO'), findsOneWidget);
+      expect(find.text('Capture Required Body Photo'), findsOneWidget);
+    });
+  });
+
   group('DatabaseService initialization & storage test', () {
-    test('DatabaseService init and storage succeeds without throwing', () async {
+    test('DatabaseService init and storage succeeds for workouts and check-ins',
+        () async {
       SharedPreferences.setMockInitialValues({});
       final dbService = DatabaseService();
       await dbService.init();
 
       final entry = WorkoutEntry(
-        category: WorkoutCategory.strength,
+        category: WorkoutCategory.chestTriceps,
         dateString: '2026-11-26',
         timestamp: DateTime(2026, 11, 26, 12, 0),
         notes: 'Test workout',
@@ -183,7 +296,27 @@ void main() {
 
       final list = await dbService.getWorkoutsForDate('2026-11-26');
       expect(list.length, 1);
-      expect(list.first.category, WorkoutCategory.strength);
+      expect(list.first.category, WorkoutCategory.chestTriceps);
+
+      final checkIn = WeeklyCheckIn(
+        dateString: '2026-12-01',
+        timestamp: DateTime(2026, 12, 1, 9, 0),
+        weightValue: 74.5,
+        weightUnit: 'kg',
+        weightSource: 'photo_ocr_edited',
+        bodyPhotoPath: '/tmp/body_test.jpg',
+        scalePhotoPath: '/tmp/scale_test.jpg',
+        streakAtCheckIn: 7,
+      );
+
+      final checkInId = await dbService.insertWeeklyCheckIn(checkIn);
+      expect(checkInId, isNonZero);
+
+      final latest = await dbService.getLatestWeeklyCheckIn();
+      expect(latest, isNotNull);
+      expect(latest!.weightValue, 74.5);
+      expect(latest.weightSource, 'photo_ocr_edited');
+      expect(latest.bodyPhotoPath, '/tmp/body_test.jpg');
     });
   });
 }

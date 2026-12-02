@@ -1,9 +1,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Permissions for WorkManager, Widget alarms, and Push Notifications -->
+    <!-- Permissions for Camera, WorkManager, Widget alarms, and Push Notifications -->
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:label="RepRage"
@@ -31,7 +34,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- Deep link intent filter for tapping 2x1 Home Screen Widget -->
+            <!-- Deep link intent filter for tapping 2x1 Home Screen Widget or Check-In Notification -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -39,6 +42,9 @@
                 <data
                     android:scheme="reprage"
                     android:host="log_workout" />
+                <data
+                    android:scheme="reprage"
+                    android:host="weekly_checkin" />
             </intent-filter>
         </activity>
 

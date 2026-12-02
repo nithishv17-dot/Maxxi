@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import '../core/constants/app_constants.dart';
 import '../models/escalation_level.dart';
 
 class NotificationService {
@@ -11,10 +13,27 @@ class NotificationService {
   final FlutterLocalNotificationsPlugin _notificationsPlugin =
       FlutterLocalNotificationsPlugin();
 
+  final StreamController<String> _tapPayloadController =
+      StreamController<String>.broadcast();
+  Stream<String> get tapPayloadStream => _tapPayloadController.stream;
+
+  String? _pendingLaunchPayload;
+  String? consumePendingLaunchPayload() {
+    final payload = _pendingLaunchPayload;
+    _pendingLaunchPayload = null;
+    return payload;
+  }
+
   static const String channelId = 'reprage_escalation_channel';
   static const String channelName = 'Streak Accountability Alerts';
   static const String channelDescription =
       'Hourly escalation nudges from Max to keep your workout streak alive.';
+
+  static const String checkInChannelId = 'reprage_weekly_checkin_channel';
+  static const String checkInChannelName = '7th-Day Weekly Check-In Reminders';
+  static const String checkInChannelDescription =
+      'Recurring reminders on day 7 until your weekly physique photo and weight check-in are completed.';
+  static const int weeklyCheckInNotificationId = 700;
 
   Future<void> init() async {
     if (kIsWeb) return; // Push notifications are Android/mobile-only
@@ -25,9 +44,22 @@ class NotificationService {
     await _notificationsPlugin.initialize(
       settings: initSettings,
       onDidReceiveNotificationResponse: (response) {
-        // Handled when user taps the notification
+        final payload = response.payload;
+        if (payload != null && payload.isNotEmpty) {
+          _tapPayloadController.add(payload);
+        }
       },
     );
+
+    // Check if app was cold-launched by tapping a notification
+    final launchDetails =
+        await _notificationsPlugin.getNotificationAppLaunchDetails();
+    if (launchDetails != null && launchDetails.didNotificationLaunchApp) {
+      final payload = launchDetails.notificationResponse?.payload;
+      if (payload != null && payload.isNotEmpty) {
+        _pendingLaunchPayload = payload;
+      }
+    }
 
     // Request notification permissions for Android 13+
     final androidImplementation =
@@ -64,8 +96,42 @@ class NotificationService {
       title: title,
       body: body,
       notificationDetails: notificationDetails,
-      payload: 'reprage://log_workout',
+      payload: AppConstants.keyDeepLinkPayload,
     );
+  }
+
+  /// Shows and schedules recurring 7th-day check-in reminders until completed.
+  Future<void> showWeeklyCheckInReminder({
+    required int cycleDay,
+  }) async {
+    if (kIsWeb) return;
+
+    const androidDetails = AndroidNotificationDetails(
+      checkInChannelId,
+      checkInChannelName,
+      channelDescription: checkInChannelDescription,
+      importance: Importance.max,
+      priority: Priority.max,
+      ongoing: false,
+      autoCancel: false,
+      showWhen: true,
+      color: Color(0xFFFF6B00),
+    );
+
+    const notificationDetails = NotificationDetails(android: androidDetails);
+
+    await _notificationsPlugin.show(
+      id: weeklyCheckInNotificationId,
+      title: '📸 Day $cycleDay Weekly Check-In Due',
+      body: 'Swipe into camera to capture your body photo & log weight to clear this reminder.',
+      notificationDetails: notificationDetails,
+      payload: AppConstants.keyCheckInDeepLinkPayload,
+    );
+  }
+
+  Future<void> cancelWeeklyCheckInReminder() async {
+    if (kIsWeb) return;
+    await _notificationsPlugin.cancel(id: weeklyCheckInNotificationId);
   }
 
   Future<void> cancelAll() async {

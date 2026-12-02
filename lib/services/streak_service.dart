@@ -5,6 +5,7 @@ import '../core/constants/app_constants.dart';
 import '../models/escalation_level.dart';
 import '../models/workout_entry.dart';
 import '../models/streak_state.dart';
+import '../models/weekly_checkin.dart';
 import 'database_service.dart';
 import 'widget_service.dart';
 import 'notification_service.dart';
@@ -23,6 +24,14 @@ class StreakService extends ChangeNotifier {
   bool _hourlyNotificationsEnabled = false;
   bool _isInitialized = false;
 
+  // Weekly Check-In state
+  bool _isWeeklyCheckInDue = false;
+  bool _isCheckInSimulated = false;
+  int _daysUntilNextCheckIn = 6;
+  int _checkInCycleDay = 1;
+  WeeklyCheckIn? _latestCheckIn;
+  List<WeeklyCheckIn> _checkIns = [];
+
   StreakState get state => _state;
   int get streakCount => _state.streakCount;
   bool get isCompletedToday => _state.isCompletedToday;
@@ -30,6 +39,14 @@ class StreakService extends ChangeNotifier {
   int get escalationStartHour => _escalationStartHour;
   bool get hourlyNotificationsEnabled => _hourlyNotificationsEnabled;
   bool get isInitialized => _isInitialized;
+
+  bool get isWeeklyCheckInDue => _isWeeklyCheckInDue || _isCheckInSimulated;
+  bool get isCheckInSimulated => _isCheckInSimulated;
+  int get daysUntilNextCheckIn =>
+      _isCheckInSimulated ? 0 : _daysUntilNextCheckIn;
+  int get checkInCycleDay => _isCheckInSimulated ? 7 : _checkInCycleDay;
+  WeeklyCheckIn? get latestCheckIn => _latestCheckIn;
+  List<WeeklyCheckIn> get checkIns => List.unmodifiable(_checkIns);
 
   static String formatDate(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
 
@@ -47,7 +64,7 @@ class StreakService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Evaluates the streak status, checks DB, and updates widget
+  /// Evaluates the streak status, weekly check-in schedule, DB, and syncs widget
   Future<void> refreshStreakState() async {
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now();
@@ -56,7 +73,8 @@ class StreakService extends ChangeNotifier {
 
     // Read stored streak count & last completed date
     int storedStreak = prefs.getInt(AppConstants.keyStreakCount) ?? 0;
-    String? lastCompletedDate = prefs.getString(AppConstants.keyLastCompletedDate);
+    String? lastCompletedDate =
+        prefs.getString(AppConstants.keyLastCompletedDate);
 
     // Verify against local SQLite database
     final hasWorkoutToday = await _db.hasWorkoutOnDate(todayStr);
@@ -73,11 +91,13 @@ class StreakService extends ChangeNotifier {
       if (lastCompletedDate != null &&
           lastCompletedDate != todayStr &&
           lastCompletedDate != yesterdayStr) {
-        // Streak is broken!
         storedStreak = 0;
         await prefs.setInt(AppConstants.keyStreakCount, 0);
       }
     }
+
+    // Evaluate 7th-day check-in cycle & load saved check-ins
+    await _refreshWeeklyCheckInState(prefs, now, todayStr, storedStreak);
 
     final activeLevel = EscalationConfig.calculate(
       isCompletedToday: hasWorkoutToday,
@@ -98,8 +118,166 @@ class StreakService extends ChangeNotifier {
       streakCount: _state.streakCount,
       config: _state.escalationConfig,
       isCompletedToday: _state.isCompletedToday,
+      isWeeklyCheckInDue: isWeeklyCheckInDue,
     );
 
+    // Trigger recurring reminder notification if Day 7 check-in is due
+    await triggerRecurringCheckInReminderIfNeeded(prefs: prefs, now: now);
+
+    notifyListeners();
+  }
+
+  Future<void> _refreshWeeklyCheckInState(
+    SharedPreferences prefs,
+    DateTime now,
+    String todayStr,
+    int currentStreak,
+  ) async {
+    _checkIns = await _db.getAllWeeklyCheckIns(limit: 50);
+    _latestCheckIn = _checkIns.isNotEmpty ? _checkIns.first : null;
+
+    String? lastCheckInDate =
+        prefs.getString(AppConstants.keyLastWeeklyCheckInDate);
+    if (lastCheckInDate == null && _latestCheckIn != null) {
+      lastCheckInDate = _latestCheckIn!.dateString;
+      await prefs.setString(
+        AppConstants.keyLastWeeklyCheckInDate,
+        lastCheckInDate,
+      );
+    }
+
+    String? cycleStartDate =
+        prefs.getString(AppConstants.keyCheckInCycleStartDate);
+    if (cycleStartDate == null) {
+      final earliestWorkout = await _db.getEarliestWorkoutDate();
+      cycleStartDate = earliestWorkout ?? todayStr;
+      await prefs.setString(
+        AppConstants.keyCheckInCycleStartDate,
+        cycleStartDate,
+      );
+    }
+
+    _isWeeklyCheckInDue = WeeklyCheckInSchedule.isDue(
+      now: now,
+      lastCheckInDateStr: lastCheckInDate,
+      cycleStartDateStr: cycleStartDate,
+      currentStreak: currentStreak,
+    );
+    _daysUntilNextCheckIn = WeeklyCheckInSchedule.daysRemaining(
+      now: now,
+      lastCheckInDateStr: lastCheckInDate,
+      cycleStartDateStr: cycleStartDate,
+      currentStreak: currentStreak,
+    );
+    _checkInCycleDay = WeeklyCheckInSchedule.cycleDayNumber(
+      now: now,
+      lastCheckInDateStr: lastCheckInDate,
+      cycleStartDateStr: cycleStartDate,
+    );
+  }
+
+  /// Triggers a recurring 7th-day reminder notification until completed.
+  Future<void> triggerRecurringCheckInReminderIfNeeded({
+    SharedPreferences? prefs,
+    DateTime? now,
+    bool forceImmediate = false,
+  }) async {
+    if (!isWeeklyCheckInDue) return;
+
+    final sp = prefs ?? await SharedPreferences.getInstance();
+    final current = now ?? DateTime.now();
+    final lastReminderMs =
+        sp.getInt(AppConstants.keyLastCheckInReminderTs) ?? 0;
+    final elapsed = current.difference(
+      DateTime.fromMillisecondsSinceEpoch(lastReminderMs),
+    );
+
+    if (forceImmediate ||
+        lastReminderMs == 0 ||
+        elapsed >= AppConstants.recurringCheckInReminderCooldown) {
+      await _notifications.showWeeklyCheckInReminder(
+        cycleDay: checkInCycleDay < 7 ? 7 : checkInCycleDay,
+      );
+      await sp.setInt(
+        AppConstants.keyLastCheckInReminderTs,
+        current.millisecondsSinceEpoch,
+      );
+    }
+  }
+
+  /// Persists a completed weekly check-in, clears recurring reminders, and resets the 7-day cycle.
+  Future<WeeklyCheckIn> completeWeeklyCheckIn({
+    required double weightValue,
+    required String weightUnit,
+    required String weightSource,
+    required String bodyPhotoPath,
+    String? scalePhotoPath,
+    String? notes,
+  }) async {
+    final now = DateTime.now();
+    final todayStr = formatDate(now);
+    final prefs = await SharedPreferences.getInstance();
+
+    final checkIn = WeeklyCheckIn(
+      dateString: todayStr,
+      timestamp: now,
+      weightValue: weightValue,
+      weightUnit: weightUnit,
+      weightSource: weightSource,
+      bodyPhotoPath: bodyPhotoPath,
+      scalePhotoPath: scalePhotoPath,
+      notes: notes,
+      streakAtCheckIn: _state.streakCount,
+    );
+
+    final id = await _db.insertWeeklyCheckIn(checkIn);
+    final saved = WeeklyCheckIn(
+      id: id,
+      dateString: checkIn.dateString,
+      timestamp: checkIn.timestamp,
+      weightValue: checkIn.weightValue,
+      weightUnit: checkIn.weightUnit,
+      weightSource: checkIn.weightSource,
+      bodyPhotoPath: checkIn.bodyPhotoPath,
+      scalePhotoPath: checkIn.scalePhotoPath,
+      notes: checkIn.notes,
+      streakAtCheckIn: checkIn.streakAtCheckIn,
+    );
+
+    await prefs.setString(AppConstants.keyLastWeeklyCheckInDate, todayStr);
+    await prefs.setString(AppConstants.keyCheckInCycleStartDate, todayStr);
+    await prefs.remove(AppConstants.keyLastCheckInReminderTs);
+
+    _isCheckInSimulated = false;
+    _isWeeklyCheckInDue = false;
+    _daysUntilNextCheckIn = 7;
+    _checkInCycleDay = 0;
+    _checkIns = await _db.getAllWeeklyCheckIns(limit: 50);
+    _latestCheckIn = _checkIns.isNotEmpty ? _checkIns.first : saved;
+
+    await _notifications.cancelWeeklyCheckInReminder();
+
+    await WidgetService.updateNativeWidget(
+      streakCount: _state.streakCount,
+      config: _state.escalationConfig,
+      isCompletedToday: _state.isCompletedToday,
+      isWeeklyCheckInDue: false,
+    );
+
+    notifyListeners();
+    return saved;
+  }
+
+  /// Simulates the 7th-day check-in due state & fires a test reminder for verification.
+  Future<void> simulateWeeklyCheckInDue() async {
+    _isCheckInSimulated = true;
+    await triggerRecurringCheckInReminderIfNeeded(forceImmediate: true);
+    await WidgetService.updateNativeWidget(
+      streakCount: _state.streakCount,
+      config: _state.escalationConfig,
+      isCompletedToday: _state.isCompletedToday,
+      isWeeklyCheckInDue: true,
+    );
     notifyListeners();
   }
 
@@ -130,6 +308,12 @@ class StreakService extends ChangeNotifier {
       await prefs.setString(AppConstants.keyLastCompletedDate, todayStr);
     }
 
+    // Ensure check-in cycle start date is anchored to first workout
+    prefs.getString(AppConstants.keyCheckInCycleStartDate) ??
+        await prefs.setString(AppConstants.keyCheckInCycleStartDate, todayStr);
+
+    await _refreshWeeklyCheckInState(prefs, now, todayStr, newStreak);
+
     final completedConfig = EscalationConfig.completed;
 
     _state = StreakState(
@@ -145,15 +329,17 @@ class StreakService extends ChangeNotifier {
       streakCount: newStreak,
       config: completedConfig,
       isCompletedToday: true,
+      isWeeklyCheckInDue: isWeeklyCheckInDue,
     );
 
-    // 4. Optionally trigger notification
+    // 4. Trigger notifications if applicable
     if (_hourlyNotificationsEnabled) {
       await _notifications.showEscalationNotification(
         config: completedConfig,
         streakCount: newStreak,
       );
     }
+    await triggerRecurringCheckInReminderIfNeeded(prefs: prefs, now: now);
 
     notifyListeners();
   }
@@ -173,6 +359,7 @@ class StreakService extends ChangeNotifier {
       streakCount: _state.streakCount,
       config: config,
       isCompletedToday: isComp,
+      isWeeklyCheckInDue: isWeeklyCheckInDue,
     );
 
     if (_hourlyNotificationsEnabled) {
@@ -187,6 +374,7 @@ class StreakService extends ChangeNotifier {
 
   /// Resets from manual test mode back to current real-time state
   Future<void> resetTestOverride() async {
+    _isCheckInSimulated = false;
     await refreshStreakState();
   }
 

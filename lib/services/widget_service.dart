@@ -8,6 +8,7 @@ class WidgetService {
     required int streakCount,
     required EscalationConfig config,
     required bool isCompletedToday,
+    bool isWeeklyCheckInDue = false,
   }) async {
     if (kIsWeb) return; // Native home widgets are Android/mobile-only
     try {
@@ -43,6 +44,14 @@ class WidgetService {
         AppConstants.keyWidgetAsset,
         config.drawableName,
       );
+      await HomeWidget.saveWidgetData<String>(
+        AppConstants.keyWidgetBgAsset,
+        config.bgDrawableName,
+      );
+      await HomeWidget.saveWidgetData<String>(
+        AppConstants.keyWidgetCharacterAsset,
+        config.characterDrawableName,
+      );
       await HomeWidget.saveWidgetData<bool>(
         'is_completed_today',
         isCompletedToday,
@@ -50,6 +59,10 @@ class WidgetService {
       await HomeWidget.saveWidgetData<bool>(
         AppConstants.keyIsCompletedToday,
         isCompletedToday,
+      );
+      await HomeWidget.saveWidgetData<bool>(
+        AppConstants.keyWidgetCheckInDue,
+        isWeeklyCheckInDue,
       );
 
       // Trigger native widget refresh

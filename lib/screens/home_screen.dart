@@ -7,6 +7,7 @@ import '../../services/streak_service.dart';
 import 'widgets/streak_widget_preview.dart';
 import 'widgets/weekly_dots_card.dart';
 import 'widgets/workout_logging_panel.dart';
+import 'weekly_checkin_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   final GlobalKey<ScaffoldState>? scaffoldKey;
@@ -43,6 +44,15 @@ class _HomeScreenState extends State<HomeScreen> {
           ],
         ),
         duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+
+  void _openWeeklyCheckIn(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => const WeeklyCheckInScreen(),
       ),
     );
   }
@@ -152,12 +162,21 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: ListView(
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
                     children: [
-                      // Section: 4x2 Widget Live Preview Header
+                      // 7th-Day Weekly Check-In Reminder Banner (urgent when due)
+                      if (streakService.isWeeklyCheckInDue) ...[
+                        _WeeklyCheckInDueBanner(
+                          cycleDay: streakService.checkInCycleDay,
+                          onStartCheckIn: () => _openWeeklyCheckIn(context),
+                        ),
+                        const SizedBox(height: 16),
+                      ],
+
+                      // Section: 2x1 Widget Live Preview Header
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
                           const Text(
-                            '4x2 Home Screen Widget Preview',
+                            '2x1 Home Screen Widget Preview',
                             style: TextStyle(
                               color: AppTheme.textMuted,
                               fontSize: 13,
@@ -274,6 +293,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       // Weekly 7-day status dots
                       WeeklyDotsCard(isCompletedToday: isCompleted),
 
+                      const SizedBox(height: 16),
+
+                      // Weekly Check-In Status Card (Full-Screen Flow Trigger)
+                      _WeeklyCheckInStatusCard(
+                        isDue: streakService.isWeeklyCheckInDue,
+                        daysRemaining: streakService.daysUntilNextCheckIn,
+                        latestWeight: streakService.latestCheckIn?.formattedWeight,
+                        onTap: () => _openWeeklyCheckIn(context),
+                      ),
+
                       const SizedBox(height: 140), // space for bottom anchored panel
                     ],
                   ),
@@ -289,6 +318,177 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         );
       },
+    );
+  }
+}
+
+class _WeeklyCheckInDueBanner extends StatelessWidget {
+  final int cycleDay;
+  final VoidCallback onStartCheckIn;
+
+  const _WeeklyCheckInDueBanner({
+    required this.cycleDay,
+    required this.onStartCheckIn,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onStartCheckIn,
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          gradient: const LinearGradient(
+            colors: [Color(0xFF9A3412), Color(0xFFFF6B00)],
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+          ),
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x44FF6B00),
+              blurRadius: 12,
+              offset: Offset(0, 4),
+            ),
+          ],
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.2),
+                shape: BoxShape.circle,
+              ),
+              child: const Icon(
+                Icons.camera_alt_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'Day $cycleDay Weekly Check-In Due',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Tap & swipe into camera for your body photo + weight.',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.arrow_forward_ios_rounded,
+                color: Colors.white, size: 16),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WeeklyCheckInStatusCard extends StatelessWidget {
+  final bool isDue;
+  final int daysRemaining;
+  final String? latestWeight;
+  final VoidCallback onTap;
+
+  const _WeeklyCheckInStatusCard({
+    required this.isDue,
+    required this.daysRemaining,
+    this.latestWeight,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: AppTheme.surfaceCard,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isDue ? AppTheme.primaryAccent : AppTheme.borderSubtle,
+            width: isDue ? 1.5 : 1,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: AppTheme.accentSubtle,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Icon(
+                Icons.monitor_weight_rounded,
+                color: AppTheme.primaryAccent,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Weekly Physique & Weight Check-In',
+                    style: TextStyle(
+                      color: AppTheme.textPrimary,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    isDue
+                        ? 'Due now • Swipe into camera to complete'
+                        : 'Next reminder in $daysRemaining day${daysRemaining == 1 ? '' : 's'}${latestWeight != null ? ' • Last: $latestWeight' : ''}',
+                    style: TextStyle(
+                      color: isDue ? AppTheme.primaryAccent : AppTheme.textMuted,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppTheme.surfaceCardElevated,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                isDue ? 'Check In' : 'Open',
+                style: const TextStyle(
+                  color: AppTheme.primaryAccent,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

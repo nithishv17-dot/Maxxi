@@ -7,18 +7,21 @@ enum RageLevel {
   level3,
   level4,
   level5,
-  level6,
 }
 
 class EscalationConfig {
   final RageLevel level;
-  final int levelNumber; // 0 for completed, 1..6
+  final int levelNumber; // 0 for completed/safe, 1..5 for escalation levels
   final String statusText;
   final String subText;
   final Color backgroundColor;
   final Color? gradientEndColor;
   final String assetName; // e.g. 'max_level_1.png'
   final String drawableName; // e.g. 'max_level_1'
+  final String bgAssetName; // e.g. 'bg_level_1.png' or 'level_3_bg.png'
+  final String bgDrawableName; // e.g. 'bg_level_1' or 'level_3_bg'
+  final String characterAssetName; // e.g. 'ch_level_1.png'
+  final String characterDrawableName; // e.g. 'ch_level_1'
   final String colorHex;
   final String? gradientHex;
 
@@ -31,11 +34,17 @@ class EscalationConfig {
     this.gradientEndColor,
     required this.assetName,
     required this.drawableName,
+    required this.bgAssetName,
+    required this.bgDrawableName,
+    required this.characterAssetName,
+    required this.characterDrawableName,
     required this.colorHex,
     this.gradientHex,
   });
 
   String get assetPath => 'assets/mascot/$assetName';
+  String get bgAssetPath => 'assets/mascot/$bgAssetName';
+  String get characterAssetPath => 'assets/mascot/$characterAssetName';
 
   static const EscalationConfig completed = EscalationConfig(
     level: RageLevel.completed,
@@ -45,6 +54,10 @@ class EscalationConfig {
     backgroundColor: Color(0xFF1E3A8A), // Calm Blue
     assetName: 'max_completed.png',
     drawableName: 'max_completed',
+    bgAssetName: 'bg_level_0.png',
+    bgDrawableName: 'bg_level_0',
+    characterAssetName: 'ch_level_0.png',
+    characterDrawableName: 'ch_level_0',
     colorHex: '#1E3A8A',
   );
 
@@ -56,6 +69,10 @@ class EscalationConfig {
     backgroundColor: Color(0xFF1E293B), // Dark Slate Blue
     assetName: 'max_level_1.png',
     drawableName: 'max_level_1',
+    bgAssetName: 'bg_level_1.png',
+    bgDrawableName: 'bg_level_1',
+    characterAssetName: 'ch_level_1.png',
+    characterDrawableName: 'ch_level_1',
     colorHex: '#1E293B',
   );
 
@@ -67,6 +84,10 @@ class EscalationConfig {
     backgroundColor: Color(0xFF1E3A3A), // Muted Teal
     assetName: 'max_level_2.png',
     drawableName: 'max_level_2',
+    bgAssetName: 'bg_level_2.png',
+    bgDrawableName: 'bg_level_2',
+    characterAssetName: 'ch_level_2.png',
+    characterDrawableName: 'ch_level_2',
     colorHex: '#1E3A3A',
   );
 
@@ -78,6 +99,10 @@ class EscalationConfig {
     backgroundColor: Color(0xFF4A3B10), // Dark Amber/Gold
     assetName: 'max_level_3.png',
     drawableName: 'max_level_3',
+    bgAssetName: 'level_3_bg.png',
+    bgDrawableName: 'level_3_bg',
+    characterAssetName: 'ch_level_3.png',
+    characterDrawableName: 'ch_level_3',
     colorHex: '#4A3B10',
   );
 
@@ -89,6 +114,10 @@ class EscalationConfig {
     backgroundColor: Color(0xFF9A3412), // Burnt Orange
     assetName: 'max_level_4.png',
     drawableName: 'max_level_4',
+    bgAssetName: 'level_4_bg.png',
+    bgDrawableName: 'level_4_bg',
+    characterAssetName: 'ch_level_4.png',
+    characterDrawableName: 'ch_level_4',
     colorHex: '#9A3412',
   );
 
@@ -96,23 +125,16 @@ class EscalationConfig {
     level: RageLevel.level5,
     levelNumber: 5,
     statusText: 'GO TO THE GYM NOW!',
-    subText: 'Steam rising! Your streak is in critical danger!',
+    subText: 'Steam rising! Midnight streak wipeout imminent!',
     backgroundColor: Color(0xFF7F1D1D), // Deep Crimson
+    gradientEndColor: Color(0xFFEA580C), // Fire Accent
     assetName: 'max_level_5.png',
     drawableName: 'max_level_5',
+    bgAssetName: 'level_5_bg.png',
+    bgDrawableName: 'level_5_bg',
+    characterAssetName: 'ch_level_5.png',
+    characterDrawableName: 'ch_level_5',
     colorHex: '#7F1D1D',
-  );
-
-  static const EscalationConfig level6 = EscalationConfig(
-    level: RageLevel.level6,
-    levelNumber: 6,
-    statusText: 'STREAK IS ON FIRE!',
-    subText: 'FINAL WARNING! Midnight streak wipeout imminent!',
-    backgroundColor: Color(0xFF1C0A00), // Dark Fire Base
-    gradientEndColor: Color(0xFFEA580C), // Fire Gradient
-    assetName: 'max_level_6.png',
-    drawableName: 'max_level_6',
-    colorHex: '#1C0A00',
     gradientHex: '#EA580C',
   );
 
@@ -129,15 +151,15 @@ class EscalationConfig {
       case 4:
         return level4;
       case 5:
-        return level5;
       case 6:
-        return level6;
+        return level5;
       default:
         return level1;
     }
   }
 
-  /// Calculates the active level given the current time, completed state, and start hour
+  /// Calculates the active level (Safe State + Levels 1..5) given the current time,
+  /// completed state, and escalation start hour up to 11:59 PM.
   static EscalationConfig calculate({
     required bool isCompletedToday,
     required DateTime now,
@@ -154,14 +176,13 @@ class EscalationConfig {
       return level1;
     }
 
-    // Between startHour and midnight, escalate through levels 1 to 6
-    // Default:
-    // startHour = 16 (4 PM) -> Level 1
-    // startHour + 1 = 17 (5 PM) -> Level 2
-    // startHour + 2 = 18 (6 PM) -> Level 3
-    // startHour + 3 = 19 (7 PM) -> Level 4
-    // startHour + 4 = 20..21 (8 PM - 9:59 PM) -> Level 5
-    // startHour + 6 = 22..23 (10 PM - 11:59 PM) -> Level 6
+    // Between startHour and 11:59 PM, escalate through Levels 1 to 5:
+    // Default (startHour = 16 / 4 PM):
+    // 4:00 PM -> Level 1
+    // 5:00 PM -> Level 2
+    // 6:00 PM -> Level 3
+    // 7:00 PM -> Level 4
+    // 8:00 PM - 11:59 PM -> Level 5
     final diff = currentHour - startHour;
     if (diff == 0) {
       return level1;
@@ -171,10 +192,8 @@ class EscalationConfig {
       return level3;
     } else if (diff == 3) {
       return level4;
-    } else if (diff >= 4 && currentHour < 22) {
-      return level5;
     } else {
-      return level6;
+      return level5;
     }
   }
 }

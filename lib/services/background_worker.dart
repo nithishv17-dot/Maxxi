@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:intl/intl.dart';
 import '../core/constants/app_constants.dart';
 import '../models/escalation_level.dart';
+import '../models/weekly_checkin.dart';
 import 'widget_service.dart';
 import 'notification_service.dart';
 
@@ -39,14 +40,54 @@ void callbackDispatcher() {
         startHour: startHour,
       );
 
-      // Update native Android 4x2 Home Screen Widget
+      // Evaluate 7th-day weekly check-in reminder status
+      final lastCheckInDate =
+          prefs.getString(AppConstants.keyLastWeeklyCheckInDate);
+      final cycleStartDate =
+          prefs.getString(AppConstants.keyCheckInCycleStartDate) ?? todayStr;
+      final isCheckInDue = WeeklyCheckInSchedule.isDue(
+        now: now,
+        lastCheckInDateStr: lastCheckInDate,
+        cycleStartDateStr: cycleStartDate,
+        currentStreak: storedStreak,
+      );
+
+      // Update native Android 2x1 Home Screen Widget
       await WidgetService.updateNativeWidget(
         streakCount: storedStreak,
         config: config,
         isCompletedToday: isCompletedToday,
+        isWeeklyCheckInDue: isCheckInDue,
       );
 
-      // Check if notifications are enabled
+      // Trigger recurring 7th-day check-in reminder until completed
+      if (isCheckInDue) {
+        final lastReminderMs =
+            prefs.getInt(AppConstants.keyLastCheckInReminderTs) ?? 0;
+        final lastReminder =
+            DateTime.fromMillisecondsSinceEpoch(lastReminderMs);
+        final elapsed = now.difference(lastReminder);
+
+        if (lastReminderMs == 0 ||
+            elapsed >= AppConstants.recurringCheckInReminderCooldown) {
+          final notificationService = NotificationService();
+          await notificationService.init();
+          final cycleDay = WeeklyCheckInSchedule.cycleDayNumber(
+            now: now,
+            lastCheckInDateStr: lastCheckInDate,
+            cycleStartDateStr: cycleStartDate,
+          );
+          await notificationService.showWeeklyCheckInReminder(
+            cycleDay: cycleDay < 7 ? 7 : cycleDay,
+          );
+          await prefs.setInt(
+            AppConstants.keyLastCheckInReminderTs,
+            now.millisecondsSinceEpoch,
+          );
+        }
+      }
+
+      // Check if hourly workout escalation notifications are enabled
       final notificationsEnabled =
           prefs.getBool(AppConstants.keyHourlyNotificationsEnabled) ?? false;
       if (notificationsEnabled && !isCompletedToday && now.hour >= startHour) {
@@ -79,7 +120,7 @@ class BackgroundWorkerManager {
         AppConstants.backgroundTaskHourlyCheck,
         AppConstants.backgroundTaskHourlyCheck,
         tag: AppConstants.backgroundTaskTag,
-        frequency: const Duration(minutes: 15), // checks frequently to catch hourly transitions
+        frequency: const Duration(minutes: 15), // checks frequently to catch hourly & 7th-day reminders
         existingWorkPolicy: ExistingPeriodicWorkPolicy.update,
       );
     } catch (e) {

@@ -6,23 +6,73 @@
     android:background="@drawable/widget_rounded_background"
     android:clipToOutline="true">
 
-    <!-- Fixed full-bleed static level image (background + character + caption) -->
+    <!-- Base Layer: Full-bleed level background scaled with centerCrop -->
     <ImageView
-        android:id="@+id/widget_level_image"
+        android:id="@+id/widget_bg_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="fitCenter"
-        android:adjustViewBounds="true"
-        android:src="@drawable/max_level_1"
-        android:contentDescription="Maxxi Mascot" />
+        android:scaleType="centerCrop"
+        android:src="@drawable/bg_level_1"
+        android:contentDescription="Maxxi Background" />
 
-    <!-- Dynamic streak count & fire symbol (top-center, transparent natural blend, no black box) -->
+    <!-- Middle Layer: Left Caption + Large Right-Anchored Character (~46% width, flush bottom) -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="horizontal"
+        android:baselineAligned="false">
+
+        <!-- Zone 2: Middle-Left Caption Text (smaller compact text, clear breathing room) -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1.08"
+            android:gravity="center_vertical|start"
+            android:orientation="vertical"
+            android:paddingStart="14dp"
+            android:paddingEnd="10dp"
+            android:paddingTop="18dp"
+            android:paddingBottom="8dp">
+
+            <TextView
+                android:id="@+id/widget_status_text"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Come back soon!"
+                android:textColor="#FFFFFF"
+                android:textSize="9.5sp"
+                android:textStyle="bold"
+                android:fontFamily="sans-serif-black"
+                android:maxLines="3"
+                android:ellipsize="end"
+                android:lineSpacingExtra="1dp"
+                android:includeFontPadding="false"
+                android:shadowColor="#E6000000"
+                android:shadowDx="0"
+                android:shadowDy="1"
+                android:shadowRadius="4" />
+        </LinearLayout>
+
+        <!-- Zone 3: Bottom-Right Character Layer (~46% width, 25-30% larger, flush to bottom edge) -->
+        <ImageView
+            android:id="@+id/widget_character_image"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="0.92"
+            android:paddingTop="6dp"
+            android:paddingEnd="6dp"
+            android:scaleType="fitEnd"
+            android:src="@drawable/ch_level_1"
+            android:contentDescription="Maxxi Character" />
+    </LinearLayout>
+
+    <!-- Zone 1: Top-Center Dynamic Streak Count & Fire Icon (layered cleanly above character) -->
     <LinearLayout
         android:id="@+id/widget_streak_container"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
@@ -31,9 +81,9 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="🔥"
-            android:textSize="16sp"
+            android:textSize="13sp"
             android:includeFontPadding="false"
-            android:shadowColor="#CC000000"
+            android:shadowColor="#E6000000"
             android:shadowDx="0"
             android:shadowDy="1"
             android:shadowRadius="4" />
@@ -41,17 +91,17 @@
         <TextView
             android:id="@+id/widget_streak_count"
             android:layout_width="wrap_content"
-            android:layout_marginStart="4dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="3dp"
             android:text="0"
             android:textColor="#FFFFFF"
-            android:textSize="16sp"
+            android:textSize="13sp"
             android:textStyle="bold"
             android:fontFamily="sans-serif-black"
             android:includeFontPadding="false"
-            android:shadowColor="#CC000000"
+            android:shadowColor="#E6000000"
             android:shadowDx="0"
-            android:shadowDy="2"
+            android:shadowDy="1.5"
             android:shadowRadius="4" />
     </LinearLayout>
 
