@@ -3,6 +3,7 @@ const { MongoClient } = require('mongodb');
 
 let client = null;
 let dbInstance = null;
+let connectionPromise = null;
 
 /**
  * Ensures `mongodb+srv://` DNS SRV resolution works on Windows networks where
@@ -32,26 +33,39 @@ async function connectToDatabase() {
   if (dbInstance) {
     return dbInstance;
   }
-
-  const uri = process.env.MONGODB_URI;
-  const dbName = process.env.MONGODB_DB_NAME || 'maxxi_app';
-
-  if (!uri) {
-    throw new Error('MONGODB_URI is missing in environment configuration.');
+  if (connectionPromise) {
+    return connectionPromise;
   }
 
-  await ensureSrvResolution(uri);
+  connectionPromise = (async () => {
+    const uri = process.env.MONGODB_URI;
+    const dbName = process.env.MONGODB_DB_NAME || 'maxxi_app';
 
-  client = new MongoClient(uri, {
-    maxPoolSize: 10,
-    serverSelectionTimeoutMS: 10000,
-  });
+    if (!uri) {
+      throw new Error('MONGODB_URI is missing in environment configuration.');
+    }
 
-  await client.connect();
-  dbInstance = client.db(dbName);
+    await ensureSrvResolution(uri);
 
-  await ensureIndexes(dbInstance);
-  return dbInstance;
+    const mongoClient = new MongoClient(uri, {
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 10000,
+    });
+
+    await mongoClient.connect();
+    client = mongoClient;
+    const db = mongoClient.db(dbName);
+    await ensureIndexes(db);
+    dbInstance = db;
+    return db;
+  })();
+
+  try {
+    return await connectionPromise;
+  } catch (err) {
+    connectionPromise = null;
+    throw err;
+  }
 }
 
 /**
@@ -79,6 +93,10 @@ async function ensureIndexes(db) {
   ]);
 }
 
+function hasDb() {
+  return Boolean(dbInstance);
+}
+
 /**
  * Returns the initialized Db instance (for handlers after startup).
  * @returns {import('mongodb').Db}
@@ -96,9 +114,11 @@ function getDb() {
  */
 function setDbForTests(db) {
   dbInstance = db;
+  connectionPromise = null;
 }
 
 async function closeDatabase() {
+  connectionPromise = null;
   if (client) {
     await client.close();
     client = null;
@@ -109,6 +129,7 @@ async function closeDatabase() {
 module.exports = {
   connectToDatabase,
   ensureIndexes,
+  hasDb,
   getDb,
   setDbForTests,
   closeDatabase,

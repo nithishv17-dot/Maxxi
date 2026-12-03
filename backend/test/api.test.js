@@ -314,3 +314,17 @@ test('Auth validation, bcrypt hashing, JWT session, single daily completion, and
   const unauth = await fetch(`${baseUrl}/api/state`);
   assert.equal(unauth.status, 401);
 });
+
+test('Vercel entrypoint app.js exports Express app without starting a server loop', async () => {
+  const vercelApp = require('../app');
+  assert.equal(typeof vercelApp, 'function');
+  assert.equal(typeof vercelApp.use, 'function');
+  const tempServer = vercelApp.listen(0, '127.0.0.1');
+  await new Promise((resolve) => tempServer.once('listening', resolve));
+  const { port } = tempServer.address();
+  const healthRes = await fetch(`http://127.0.0.1:${port}/health`);
+  assert.equal(healthRes.status, 200);
+  const body = await healthRes.json();
+  assert.equal(body.ok, true);
+  await new Promise((resolve) => tempServer.close(resolve));
+});

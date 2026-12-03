@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const { connectToDatabase, hasDb } = require('./config/db');
 const authRoutes = require('./routes/auth');
 const syncRoutes = require('./routes/sync');
 
@@ -24,6 +25,18 @@ function createApp() {
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, service: 'maxxi-backend' });
+  });
+
+  // Ensure lazy MongoDB Atlas connection for serverless (Vercel) invocations
+  app.use('/api', async (_req, _res, next) => {
+    try {
+      if (!hasDb()) {
+        await connectToDatabase();
+      }
+      next();
+    } catch (err) {
+      next(err);
+    }
   });
 
   app.use('/api/auth', authRoutes);
