@@ -94,10 +94,17 @@ class DatabaseService {
     ''');
   }
 
+  /// Enforces strictly one workout completion per day (`date_string`).
   Future<int> insertWorkout(WorkoutEntry entry) async {
     if (kIsWeb || _db == null) {
       final prefs = await SharedPreferences.getInstance();
       final list = prefs.getStringList(_webStorageKey) ?? [];
+      for (final item in list) {
+        final map = jsonDecode(item) as Map<String, dynamic>;
+        if (map['date_string'] == entry.dateString) {
+          return (map['id'] as int?) ?? 1;
+        }
+      }
       final id = DateTime.now().millisecondsSinceEpoch;
       final entryWithId = WorkoutEntry(
         id: id,
@@ -113,6 +120,16 @@ class DatabaseService {
 
     final db = await database;
     if (db != null) {
+      final existing = await db.query(
+        'workouts',
+        columns: ['id'],
+        where: 'date_string = ?',
+        whereArgs: [entry.dateString],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) {
+        return (existing.first['id'] as int?) ?? 1;
+      }
       return await db.insert('workouts', entry.toMap());
     }
     return 0;
@@ -318,5 +335,64 @@ class DatabaseService {
   Future<WeeklyCheckIn?> getLatestWeeklyCheckIn() async {
     final list = await getAllWeeklyCheckIns(limit: 1);
     return list.isNotEmpty ? list.first : null;
+  }
+
+  /// Replaces local workout history cache with the signed-in user's cloud records.
+  Future<void> replaceAllWorkouts(List<WorkoutEntry> entries) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = entries.map((e) => jsonEncode(e.toMap())).toList();
+      await prefs.setStringList(_webStorageKey, encoded);
+      return;
+    }
+
+    final db = await database;
+    if (db != null) {
+      await db.transaction((txn) async {
+        await txn.delete('workouts');
+        for (final entry in entries) {
+          final map = Map<String, dynamic>.from(entry.toMap());
+          map.remove('id');
+          await txn.insert('workouts', map);
+        }
+      });
+    }
+  }
+
+  /// Replaces local check-in cache with the signed-in user's cloud records.
+  Future<void> replaceAllWeeklyCheckIns(List<WeeklyCheckIn> checkIns) async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = checkIns.map((e) => jsonEncode(e.toMap())).toList();
+      await prefs.setStringList(_webCheckInsStorageKey, encoded);
+      return;
+    }
+
+    final db = await database;
+    if (db != null) {
+      await db.transaction((txn) async {
+        await txn.delete('weekly_checkins');
+        for (final checkIn in checkIns) {
+          final map = Map<String, dynamic>.from(checkIn.toMap());
+          map.remove('id');
+          await txn.insert('weekly_checkins', map);
+        }
+      });
+    }
+  }
+
+  /// Clears all user-scoped workouts and weekly check-ins on logout or user switch.
+  Future<void> clearAllUserData() async {
+    if (kIsWeb || _db == null) {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_webStorageKey);
+      await prefs.remove(_webCheckInsStorageKey);
+    } else {
+      final db = await database;
+      if (db != null) {
+        await db.delete('workouts');
+        await db.delete('weekly_checkins');
+      }
+    }
   }
 }

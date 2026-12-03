@@ -1,7 +1,7 @@
 class AppConstants {
   // App Identifiers
-  static const String appName = 'RepRage';
-  static const String mascotName = 'Max';
+  static const String appName = 'Maxxi';
+  static const String mascotName = 'Maxxi';
   static const String appGroupId = 'group.com.reprage.reprage';
   static const String androidWidgetProvider = 'StreakWidgetProvider';
 
@@ -26,6 +26,19 @@ class AppConstants {
   static const String keyLastWeeklyCheckInDate = 'pref_last_weekly_checkin_date';
   static const String keyLastCheckInReminderTs = 'pref_last_checkin_reminder_ts';
   static const String keyWidgetCheckInDue = 'widget_checkin_due';
+
+  // Authentication & Cloud Sync keys
+  static const String keyAuthToken = 'auth_jwt_token';
+  static const String keyAuthUserJson = 'auth_user_profile_json';
+  static const String keyApiBaseUrlOverride = 'api_base_url_override';
+  static const String googleServerClientId = String.fromEnvironment(
+    'GOOGLE_CLIENT_ID',
+    defaultValue: '',
+  );
+  static const String apiBaseUrlEnv = String.fromEnvironment(
+    'MAXXI_API_URL',
+    defaultValue: '',
+  );
 
   // Workmanager background task
   static const String backgroundTaskHourlyCheck = 'com.reprage.hourly_escalation_check';

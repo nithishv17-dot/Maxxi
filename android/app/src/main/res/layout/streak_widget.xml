@@ -38,7 +38,7 @@
                 android:id="@+id/widget_status_text"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Come back soon!"
+                android:text="Complete streak early"
                 android:textColor="#FFFFFF"
                 android:textSize="9.5sp"
                 android:textStyle="bold"
@@ -53,7 +53,7 @@
                 android:shadowRadius="4" />
         </LinearLayout>
 
-        <!-- Zone 3: Bottom-Right Character Layer (~46% width, 25-30% larger, flush to bottom edge) -->
+        <!-- Zone 3: Bottom-Right Character Layer (~46% width, flush to bottom edge) -->
         <ImageView
             android:id="@+id/widget_character_image"
             android:layout_width="0dp"
@@ -66,7 +66,7 @@
             android:contentDescription="Maxxi Character" />
     </LinearLayout>
 
-    <!-- Zone 1: Top-Center Dynamic Streak Count & Fire Icon (layered cleanly above character) -->
+    <!-- Zone 1: Top-Center Dynamic Streak Count & Muted/Active Flame Icon (no solid box) -->
     <LinearLayout
         android:id="@+id/widget_streak_container"
         android:layout_width="wrap_content"
@@ -76,23 +76,19 @@
         android:orientation="horizontal"
         android:gravity="center_vertical">
 
-        <TextView
+        <ImageView
             android:id="@+id/widget_fire_symbol"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="🔥"
-            android:textSize="13sp"
-            android:includeFontPadding="false"
-            android:shadowColor="#E6000000"
-            android:shadowDx="0"
-            android:shadowDy="1"
-            android:shadowRadius="4" />
+            android:layout_width="15dp"
+            android:layout_height="15dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_streak_flame_incomplete"
+            android:contentDescription="Streak Flame" />
 
         <TextView
             android:id="@+id/widget_streak_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="3dp"
+            android:layout_marginStart="4dp"
             android:text="0"
             android:textColor="#FFFFFF"
             android:textSize="13sp"

@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Permissions for Camera, WorkManager, Widget alarms, and Push Notifications -->
+    <!-- Permissions for Network Sync, Camera, WorkManager, Widget alarms, and Push Notifications -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -9,9 +10,10 @@
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
-        android:label="RepRage"
+        android:label="Maxxi"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:usesCleartextTraffic="true">
         <activity
             android:name=".MainActivity"
             android:exported="true"

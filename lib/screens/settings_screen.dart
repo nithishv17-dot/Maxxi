@@ -3,14 +3,25 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/escalation_level.dart';
+import '../../services/auth_service.dart';
 import '../../services/streak_service.dart';
+import 'auth/auth_widgets.dart';
 import 'weekly_checkin_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
 
+  AuthService? _tryWatchAuth(BuildContext context) {
+    try {
+      return Provider.of<AuthService>(context);
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final authService = _tryWatchAuth(context);
     return Consumer<StreakService>(
       builder: (context, streakService, child) {
         final notificationsEnabled = streakService.hourlyNotificationsEnabled;
@@ -23,6 +34,162 @@ class SettingsScreen extends StatelessWidget {
           body: ListView(
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
             children: [
+              if (authService != null && authService.isAuthenticated) ...[
+                _SectionHeader(title: 'Account & MongoDB Cloud Sync'),
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: AppTheme.surfaceCard,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: AppTheme.borderSubtle, width: 1),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: AppTheme.accentSubtle,
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                            child: const Icon(
+                              Icons.person_rounded,
+                              color: AppTheme.primaryAccent,
+                              size: 22,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  authService.currentUser?.name ?? 'Maxxi Athlete',
+                                  style: const TextStyle(
+                                    color: AppTheme.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  authService.currentUser?.email ?? '',
+                                  style: const TextStyle(
+                                    color: AppTheme.textMuted,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: 'Server connection settings',
+                            onPressed: () => showServerConfigDialog(context),
+                            icon: const Icon(
+                              Icons.cloud_outlined,
+                              color: AppTheme.textMuted,
+                              size: 20,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              style: OutlinedButton.styleFrom(
+                                side: const BorderSide(
+                                  color: AppTheme.primaryAccent,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              icon: authService.isSyncing
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: AppTheme.primaryAccent,
+                                      ),
+                                    )
+                                  : const Icon(
+                                      Icons.sync_rounded,
+                                      color: AppTheme.primaryAccent,
+                                      size: 18,
+                                    ),
+                              label: Text(
+                                authService.isSyncing ? 'Syncing...' : 'Sync Cloud',
+                                style: const TextStyle(
+                                  color: AppTheme.primaryAccent,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              onPressed: authService.isSyncing
+                                  ? null
+                                  : () async {
+                                      try {
+                                        final ok = await authService.syncNow(
+                                          streakService: streakService,
+                                        );
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(
+                                              content: Text(
+                                                ok
+                                                    ? 'Cloud state synced from MongoDB Atlas.'
+                                                    : 'Unable to sync right now.',
+                                              ),
+                                            ),
+                                          );
+                                        }
+                                      } catch (e) {
+                                        if (context.mounted) {
+                                          ScaffoldMessenger.of(context)
+                                              .showSnackBar(
+                                            SnackBar(content: Text(e.toString())),
+                                          );
+                                        }
+                                      }
+                                    },
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF93000A),
+                                foregroundColor: const Color(0xFFFFDAD6),
+                                padding:
+                                    const EdgeInsets.symmetric(vertical: 10),
+                              ),
+                              icon: const Icon(Icons.logout_rounded, size: 18),
+                              label: const Text(
+                                'Log Out',
+                                style: TextStyle(fontSize: 12),
+                              ),
+                              onPressed: () async {
+                                await authService.logout(
+                                  streakService: streakService,
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
+              ],
+
               // Notification Settings Card
               _SectionHeader(title: 'Accountability & Nudges'),
               Container(
@@ -44,7 +211,7 @@ class SettingsScreen extends StatelessWidget {
                         ),
                       ),
                       subtitle: const Text(
-                        'Receive escalating nudges from Max between start time and midnight.',
+                        'Receive escalating nudges from Maxxi between start time and midnight.',
                         style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                       ),
                       value: notificationsEnabled,
@@ -101,7 +268,7 @@ class SettingsScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     const Text(
-                      'Between this hour and 11:59 PM, Max will escalate his rage from Level 1 to Level 5 if today is incomplete.',
+                      'Between this hour and 11:59 PM, Maxxi will escalate his rage from Level 1 to Level 5 if today is incomplete.',
                       style: TextStyle(color: AppTheme.textMuted, fontSize: 12),
                     ),
                     const SizedBox(height: 16),
@@ -154,7 +321,7 @@ class SettingsScreen extends StatelessWidget {
                     const SizedBox(height: 8),
                     _TestLevelButton(
                       levelNumber: 1,
-                      label: 'Level 1: 4:00 PM ("Come back soon!")',
+                      label: 'Level 1: 4:00 PM ("Complete streak early")',
                       colorHex: '#1E293B',
                       color: const Color(0xFF1E293B),
                       active:
@@ -340,7 +507,10 @@ class SettingsScreen extends StatelessWidget {
                     const Divider(color: AppTheme.borderSubtle, height: 20),
                     _InfoRow(label: 'Home Widget', value: '2x1 Grid (Native XML)'),
                     const Divider(color: AppTheme.borderSubtle, height: 20),
-                    _InfoRow(label: 'Storage Mode', value: '100% Offline (SQLite + Prefs)'),
+                    _InfoRow(
+                      label: 'Storage Mode',
+                      value: 'MongoDB Atlas Cloud + Local Cache',
+                    ),
                   ],
                 ),
               ),

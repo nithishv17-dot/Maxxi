@@ -27,7 +27,7 @@ class NotificationService {
   static const String channelId = 'reprage_escalation_channel';
   static const String channelName = 'Streak Accountability Alerts';
   static const String channelDescription =
-      'Hourly escalation nudges from Max to keep your workout streak alive.';
+      'Hourly escalation nudges from Maxxi to keep your workout streak alive.';
 
   static const String checkInChannelId = 'reprage_weekly_checkin_channel';
   static const String checkInChannelName = '7th-Day Weekly Check-In Reminders';

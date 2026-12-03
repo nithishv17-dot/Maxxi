@@ -421,6 +421,19 @@ class _RecentWorkoutItem extends StatelessWidget {
                     fontSize: 11,
                   ),
                 ),
+                if (entry.notes != null && entry.notes!.trim().isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    entry.notes!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF10B981),
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
               ],
             ),
           ),

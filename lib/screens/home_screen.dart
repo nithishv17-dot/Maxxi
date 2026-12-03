@@ -4,9 +4,11 @@ import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/escalation_level.dart';
 import '../../services/streak_service.dart';
+import 'widgets/streak_flame_icon.dart';
 import 'widgets/streak_widget_preview.dart';
 import 'widgets/weekly_dots_card.dart';
 import 'widgets/workout_logging_panel.dart';
+import 'muscle_exercises_screen.dart';
 import 'weekly_checkin_screen.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -18,32 +20,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  void _handleLogWorkout(BuildContext context, WorkoutCategory category) async {
-    final streakService = context.read<StreakService>();
-    await streakService.logWorkout(category: category);
-
-    if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        backgroundColor: const Color(0xFF1E3A8A),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        content: Row(
-          children: [
-            const Text('🔥', style: TextStyle(fontSize: 20)),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                '${category.displayName} logged! Streak Safe: ${streakService.streakCount} days.',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        duration: const Duration(seconds: 3),
+  void _openMuscleExercises(BuildContext context, WorkoutCategory category) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => MuscleExercisesScreen(category: category),
       ),
     );
   }
@@ -69,7 +49,7 @@ class _HomeScreenState extends State<HomeScreen> {
               isCompletedToday: streakService.isCompletedToday,
               onLogWorkout: (category) {
                 Navigator.of(ctx).pop();
-                _handleLogWorkout(context, category);
+                _openMuscleExercises(context, category);
               },
             );
           },
@@ -105,7 +85,10 @@ class _HomeScreenState extends State<HomeScreen> {
                               color: AppTheme.accentSubtle,
                               borderRadius: BorderRadius.circular(12),
                             ),
-                            child: const Text('🔥', style: TextStyle(fontSize: 20)),
+                            child: StreakFlameIcon(
+                              isCompleted: isCompleted,
+                              size: 22,
+                            ),
                           ),
                           const SizedBox(width: 12),
                           Column(
@@ -122,8 +105,8 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               Text(
                                 isCompleted
-                                    ? 'Max is satisfied • Streak Active'
-                                    : 'Max is monitoring your reps',
+                                    ? 'Maxxi is satisfied • Streak Active'
+                                    : 'Maxxi is monitoring your reps',
                                 style: TextStyle(
                                   color: isCompleted
                                       ? const Color(0xFF10B981)
@@ -235,9 +218,9 @@ class _HomeScreenState extends State<HomeScreen> {
                                 shape: BoxShape.circle,
                               ),
                               child: Center(
-                                child: Text(
-                                  isCompleted ? '🛡️' : '🔥',
-                                  style: const TextStyle(fontSize: 26),
+                                child: StreakFlameIcon(
+                                  isCompleted: isCompleted,
+                                  size: 30,
                                 ),
                               ),
                             ),
@@ -274,7 +257,7 @@ class _HomeScreenState extends State<HomeScreen> {
                                   Text(
                                     isCompleted
                                         ? 'Streak safe until tomorrow midnight.'
-                                        : 'Log today\'s workout before 11:59 PM!',
+                                        : 'Complete streak early — log today\'s workout!',
                                     style: const TextStyle(
                                       color: AppTheme.textMuted,
                                       fontSize: 12,
@@ -308,10 +291,11 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
 
-                // Bottom-anchored panel for quick workout logging
+                // Bottom-anchored panel for quick workout logging -> opens Muscle Exercises & Set Logger
                 WorkoutLoggingPanel(
                   isCompletedToday: isCompleted,
-                  onLogWorkout: (category) => _handleLogWorkout(context, category),
+                  onLogWorkout: (category) =>
+                      _openMuscleExercises(context, category),
                 ),
               ],
             ),

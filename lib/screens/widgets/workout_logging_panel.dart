@@ -61,8 +61,8 @@ class WorkoutLoggingPanel extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     isCompletedToday
-                        ? 'Streak secured! Log extra sessions anytime.'
-                        : 'Choose 1 of 4 categories to save your streak.',
+                        ? 'Completed for today! One completion per day.'
+                        : 'Complete 1 split today to save your streak early.',
                     style: TextStyle(
                       color: isCompletedToday
                           ? const Color(0xFF10B981)
@@ -87,7 +87,7 @@ class WorkoutLoggingPanel extends StatelessWidget {
                           color: Color(0xFF10B981), size: 14),
                       SizedBox(width: 4),
                       Text(
-                        'Done',
+                        'Done (1/1)',
                         style: TextStyle(
                           color: Color(0xFF10B981),
                           fontSize: 12,
@@ -102,57 +102,72 @@ class WorkoutLoggingPanel extends StatelessWidget {
 
           const SizedBox(height: 16),
 
-          // 4 Clean Workout Split Buttons
-          Row(
-            children: [
-              Expanded(
-                child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.chestTriceps,
-                  title: 'Chest & Triceps',
-                  subtitle: 'Push & Press',
-                  icon: Icons.fitness_center_rounded,
-                  accentColor: const Color(0xFFFF6B00),
-                  onTap: () => onLogWorkout(WorkoutCategory.chestTriceps),
+          // 4 Clean Workout Split Buttons (Locked once single daily completion is done)
+          Opacity(
+            opacity: isCompletedToday ? 0.45 : 1.0,
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: _WorkoutCategoryButton(
+                        category: WorkoutCategory.chestTriceps,
+                        title: 'Chest & Triceps',
+                        subtitle: isCompletedToday ? 'Completed today' : 'Push & Press',
+                        icon: Icons.fitness_center_rounded,
+                        accentColor: const Color(0xFFF97316),
+                        onTap: isCompletedToday
+                            ? null
+                            : () => onLogWorkout(WorkoutCategory.chestTriceps),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _WorkoutCategoryButton(
+                        category: WorkoutCategory.backBiceps,
+                        title: 'Back & Biceps',
+                        subtitle: isCompletedToday ? 'Completed today' : 'Pull & Rows',
+                        icon: Icons.accessibility_new_rounded,
+                        accentColor: const Color(0xFF3B82F6),
+                        onTap: isCompletedToday
+                            ? null
+                            : () => onLogWorkout(WorkoutCategory.backBiceps),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.backBiceps,
-                  title: 'Back & Biceps',
-                  subtitle: 'Pull & Rows',
-                  icon: Icons.accessibility_new_rounded,
-                  accentColor: const Color(0xFF3B82F6),
-                  onTap: () => onLogWorkout(WorkoutCategory.backBiceps),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _WorkoutCategoryButton(
+                        category: WorkoutCategory.shoulderCardio,
+                        title: 'Shoulder & Cardio',
+                        subtitle: isCompletedToday ? 'Completed today' : 'Delts & Conditioning',
+                        icon: Icons.directions_run_rounded,
+                        accentColor: const Color(0xFFEF4444),
+                        onTap: isCompletedToday
+                            ? null
+                            : () => onLogWorkout(WorkoutCategory.shoulderCardio),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: _WorkoutCategoryButton(
+                        category: WorkoutCategory.legsForearms,
+                        title: 'Legs & Forearms',
+                        subtitle: isCompletedToday ? 'Completed today' : 'Squats & Grip',
+                        icon: Icons.directions_walk_rounded,
+                        accentColor: const Color(0xFF10B981),
+                        onTap: isCompletedToday
+                            ? null
+                            : () => onLogWorkout(WorkoutCategory.legsForearms),
+                      ),
+                    ),
+                  ],
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.shoulderCardio,
-                  title: 'Shoulder & Cardio',
-                  subtitle: 'Delts & Conditioning',
-                  icon: Icons.directions_run_rounded,
-                  accentColor: const Color(0xFFEF4444),
-                  onTap: () => onLogWorkout(WorkoutCategory.shoulderCardio),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _WorkoutCategoryButton(
-                  category: WorkoutCategory.legsForearms,
-                  title: 'Legs & Forearms',
-                  subtitle: 'Squats & Grip',
-                  icon: Icons.directions_walk_rounded,
-                  accentColor: const Color(0xFF10B981),
-                  onTap: () => onLogWorkout(WorkoutCategory.legsForearms),
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -166,7 +181,7 @@ class _WorkoutCategoryButton extends StatelessWidget {
   final String subtitle;
   final IconData icon;
   final Color accentColor;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   const _WorkoutCategoryButton({
     required this.category,

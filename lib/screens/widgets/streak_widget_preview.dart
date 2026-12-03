@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../models/escalation_level.dart';
+import 'streak_flame_icon.dart';
 
 class StreakWidgetPreview extends StatelessWidget {
   final int streakCount;
@@ -138,7 +139,7 @@ class StreakWidgetPreview extends StatelessWidget {
                   ],
                 ),
 
-                // Zone 1: Top-Center Dynamic Streak Count & Fire Icon (layered cleanly above character)
+                // Zone 1: Top-Center Dynamic Streak Count & Muted/Active Flame Icon (no solid background box)
                 Positioned(
                   top: 8,
                   left: 0,
@@ -148,18 +149,9 @@ class StreakWidgetPreview extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.center,
                       children: [
-                        const Text(
-                          '🔥',
-                          style: TextStyle(
-                            fontSize: 16,
-                            shadows: [
-                              Shadow(
-                                color: Colors.black87,
-                                blurRadius: 8,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
+                        StreakFlameIcon(
+                          isCompleted: isCompleted,
+                          size: 18,
                         ),
                         const SizedBox(width: 4),
                         Text(

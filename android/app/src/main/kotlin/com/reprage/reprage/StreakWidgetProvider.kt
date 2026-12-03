@@ -105,10 +105,10 @@ class StreakWidgetProvider : HomeWidgetProvider() {
                 )
                 setImageViewResource(R.id.widget_character_image, chResId)
 
-                // 4. Dynamic Caption (Middle-Left), Streak Count & Fire Icon (Top-Center)
+                // 4. Dynamic Caption (Middle-Left), Streak Count & Flame Icon (Top-Center)
                 val fallbackCaption = when (effectiveLevel) {
                     0 -> "Streak Safe!"
-                    1 -> "Come back soon!"
+                    1 -> "Complete streak early"
                     2 -> "Still waiting..."
                     3 -> "Are we going?"
                     4 -> "YOU PROMISED!"
@@ -117,8 +117,14 @@ class StreakWidgetProvider : HomeWidgetProvider() {
                 val statusText = widgetData.getString("widget_status_text", null)
                     ?.takeIf { it.isNotBlank() } ?: fallbackCaption
 
+                val flameResId = if (effectiveLevel == 0) {
+                    R.drawable.ic_streak_flame_active
+                } else {
+                    R.drawable.ic_streak_flame_incomplete
+                }
+
                 setTextViewText(R.id.widget_status_text, statusText)
-                setTextViewText(R.id.widget_fire_symbol, "🔥")
+                setImageViewResource(R.id.widget_fire_symbol, flameResId)
                 setTextViewText(R.id.widget_streak_count, streakCount.toString())
             }
             appWidgetManager.updateAppWidget(widgetId, views)

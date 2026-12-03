@@ -10,6 +10,8 @@ import 'services/database_service.dart';
 import 'services/notification_service.dart';
 import 'services/background_worker.dart';
 import 'services/streak_service.dart';
+import 'services/auth_service.dart';
+import 'screens/auth/auth_gate.dart';
 import 'screens/main_navigation_screen.dart';
 import 'screens/weekly_checkin_screen.dart';
 
@@ -49,10 +51,14 @@ void main() async {
   final streakService = StreakService();
   await streakService.init();
 
+  final authService = AuthService();
+  await authService.init(streakService: streakService);
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider.value(value: streakService),
+        ChangeNotifierProvider.value(value: authService),
       ],
       child: const RepRageApp(),
     ),
@@ -123,6 +129,11 @@ class _RepRageAppState extends State<RepRageApp> {
   }
 
   void _handleDeepLinkUri(Uri uri) {
+    final authService = context.read<AuthService>();
+    if (!authService.isAuthenticated) {
+      return;
+    }
+
     if (uri.host == 'weekly_checkin' ||
         uri.toString() == AppConstants.keyCheckInDeepLinkPayload) {
       _navigatorKey.currentState?.push(
@@ -137,7 +148,10 @@ class _RepRageAppState extends State<RepRageApp> {
     // Tapping anywhere on the widget launches the app directly to workout logging
     _navigatorKey.currentState?.pushAndRemoveUntil(
       MaterialPageRoute(
-        builder: (_) => const MainNavigationScreen(initialIndex: 0),
+        builder: (_) => MainNavigationScreen(
+          key: ValueKey(authService.currentUser?.id ?? 'auth'),
+          initialIndex: 0,
+        ),
       ),
       (route) => false,
     );
@@ -145,12 +159,21 @@ class _RepRageAppState extends State<RepRageApp> {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: AppConstants.appName,
-      navigatorKey: _navigatorKey,
-      debugShowCheckedModeBanner: false,
-      theme: AppTheme.darkTheme,
-      home: const MainNavigationScreen(initialIndex: 0),
+    return Consumer<AuthService>(
+      builder: (context, authService, _) {
+        return MaterialApp(
+          title: AppConstants.appName,
+          navigatorKey: _navigatorKey,
+          debugShowCheckedModeBanner: false,
+          theme: AppTheme.darkTheme,
+          home: authService.isAuthenticated
+              ? MainNavigationScreen(
+                  key: ValueKey(authService.currentUser?.id ?? 'auth'),
+                  initialIndex: 0,
+                )
+              : const AuthGate(),
+        );
+      },
     );
   }
 }

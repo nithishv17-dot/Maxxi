@@ -64,8 +64,8 @@ class EscalationConfig {
   static const EscalationConfig level1 = EscalationConfig(
     level: RageLevel.level1,
     levelNumber: 1,
-    statusText: 'Come back soon!',
-    subText: 'Max is waiting patiently for your session.',
+    statusText: 'Complete streak early',
+    subText: 'Complete today\'s workout early to keep Maxxi calm.',
     backgroundColor: Color(0xFF1E293B), // Dark Slate Blue
     assetName: 'max_level_1.png',
     drawableName: 'max_level_1',

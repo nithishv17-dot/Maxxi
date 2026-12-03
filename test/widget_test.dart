@@ -1,21 +1,33 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:reprage/models/escalation_level.dart';
 import 'package:reprage/models/workout_entry.dart';
 import 'package:reprage/models/weekly_checkin.dart';
 import 'package:reprage/core/constants/app_constants.dart';
+import 'package:reprage/services/api_client.dart';
+import 'package:reprage/services/auth_service.dart';
 import 'package:reprage/services/database_service.dart';
 import 'package:reprage/services/streak_service.dart';
 import 'package:reprage/services/weight_ocr_service.dart';
+import 'package:reprage/screens/auth/auth_gate.dart';
+import 'package:reprage/screens/auth/login_screen.dart';
+import 'package:reprage/screens/auth/signup_screen.dart';
+import 'package:reprage/screens/widgets/streak_flame_icon.dart';
 import 'package:reprage/screens/widgets/streak_widget_preview.dart';
 import 'package:reprage/screens/weekly_checkin_screen.dart';
+import 'package:reprage/screens/home_screen.dart';
+import 'package:reprage/screens/muscle_exercises_screen.dart';
+import 'package:reprage/screens/strength_graphs_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  group('RepRage Escalation Engine Unit Tests', () {
+  group('Maxxi Escalation Engine Unit Tests', () {
     test('Completed state returns completed config regardless of time', () {
       final now = DateTime(2026, 11, 26, 21, 30); // 9:30 PM
       final config = EscalationConfig.calculate(
@@ -28,7 +40,7 @@ void main() {
       expect(config.colorHex, '#1E3A8A');
     });
 
-    test('Morning before start hour returns Level 1 calm waiting state', () {
+    test('Morning before start hour returns Level 1 early prompt state', () {
       final now = DateTime(2026, 11, 26, 10, 0); // 10:00 AM
       final config = EscalationConfig.calculate(
         isCompletedToday: false,
@@ -36,7 +48,7 @@ void main() {
         startHour: 16,
       );
       expect(config.level, RageLevel.level1);
-      expect(config.statusText, 'Come back soon!');
+      expect(config.statusText, 'Complete streak early');
     });
 
     test('Level 1 at 4:00 PM (16:00)', () {
@@ -116,7 +128,7 @@ void main() {
     });
   });
 
-  group('RepRage Workout Categories', () {
+  group('Maxxi Workout Categories', () {
     test('Categories map to strictly four updated split display names', () {
       expect(WorkoutCategory.values.length, 4);
       expect(WorkoutCategory.chestTriceps.displayName, 'Chest & Triceps');
@@ -141,7 +153,10 @@ void main() {
       );
 
       expect(find.text('8'), findsOneWidget);
-      expect(find.text('🔥'), findsOneWidget);
+      final incompleteFlame = tester.widget<StreakFlameIcon>(
+        find.byType(StreakFlameIcon),
+      );
+      expect(incompleteFlame.isCompleted, isFalse);
       expect(find.text('YOU PROMISED!'), findsOneWidget);
       expect(find.text('LVL 4'), findsOneWidget);
 
@@ -163,7 +178,10 @@ void main() {
       );
 
       expect(find.text('42'), findsOneWidget);
-      expect(find.text('🔥'), findsOneWidget);
+      final completedFlame = tester.widget<StreakFlameIcon>(
+        find.byType(StreakFlameIcon),
+      );
+      expect(completedFlame.isCompleted, isTrue);
       expect(find.text('Streak Safe!'), findsOneWidget);
       expect(find.text('SAFE'), findsOneWidget);
     });
@@ -298,6 +316,16 @@ void main() {
       expect(list.length, 1);
       expect(list.first.category, WorkoutCategory.chestTriceps);
 
+      // Verify single daily completion enforcement on same date
+      await dbService.insertWorkout(
+        WorkoutEntry(
+          category: WorkoutCategory.backBiceps,
+          dateString: '2026-11-26',
+          timestamp: DateTime(2026, 11, 26, 18, 0),
+        ),
+      );
+      expect(await dbService.getTotalWorkoutsCount(), 1);
+
       final checkIn = WeeklyCheckIn(
         dateString: '2026-12-01',
         timestamp: DateTime(2026, 12, 1, 9, 0),
@@ -317,6 +345,284 @@ void main() {
       expect(latest!.weightValue, 74.5);
       expect(latest.weightSource, 'photo_ocr_edited');
       expect(latest.bodyPhotoPath, '/tmp/body_test.jpg');
+    });
+  });
+
+  group('Muscle Exercises & Set Logger Navigation & Flow Tests', () {
+    testWidgets(
+        'Tapping Chest & Triceps redirects to MuscleExercisesScreen and logs sets',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final streakService = StreakService();
+      await tester.runAsync(() => streakService.init());
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: streakService,
+          child: const MaterialApp(
+            home: HomeScreen(),
+          ),
+        ),
+      );
+
+      // Tap Chest & Triceps on HomeScreen
+      await tester.tap(find.text('Chest & Triceps'));
+      await tester.pumpAndSettle();
+
+      // Verify redirect to MuscleExercisesScreen with aligned Chest & Triceps variants
+      expect(find.byType(MuscleExercisesScreen), findsOneWidget);
+      expect(find.text('Select a muscle to log sets'), findsOneWidget);
+      expect(find.text('Flat press'), findsOneWidget);
+      expect(find.text('Incline press'), findsOneWidget);
+      expect(find.text('Lower chest'), findsOneWidget);
+      expect(find.text('Chest flys'), findsOneWidget);
+      expect(find.text('0 Logged'), findsOneWidget);
+
+      // Tap an exercise to open the Set Logger modal
+      await tester.tap(find.text('Flat press'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter weight (kg) per set'), findsOneWidget);
+      expect(find.text('Set 1'), findsOneWidget);
+      expect(find.text('Set 3'), findsOneWidget);
+
+      // Add Set 4 and verify delete icon appears, then remove it
+      await tester.tap(find.text('Add Set'));
+      await tester.pumpAndSettle();
+      expect(find.text('Set 4'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.close_rounded).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Set 4'), findsNothing);
+
+      // Enter weights into Set 1 and Set 2 and save
+      final fields = find.byType(TextField);
+      await tester.enterText(fields.at(0), '20');
+      await tester.enterText(fields.at(1), '22.5');
+      await tester.tap(find.text('Save Sets'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('20 • 22.5 kg'), findsOneWidget);
+      expect(find.text('1 Logged'), findsOneWidget);
+
+      // Finish & Save Workout returns to HomeScreen and updates streak
+      await tester.tap(find.text('Finish & Save Workout'));
+      await tester.pump();
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 150)));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(HomeScreen), findsOneWidget);
+      expect(streakService.isCompletedToday, isTrue);
+      expect(streakService.streakCount, 1);
+      expect(find.text('Done (1/1)'), findsOneWidget);
+    });
+  });
+
+  group('Strength Graphs Screen Tests', () {
+    testWidgets('Renders Self Weight and all muscle group graph cards',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final streakService = StreakService();
+      await tester.runAsync(() => streakService.init());
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: streakService,
+          child: const MaterialApp(
+            home: StrengthGraphsScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Strength Graphs'), findsOneWidget);
+      expect(find.text('Self Weight'), findsAtLeastNWidgets(1));
+      expect(find.text('Chest'), findsOneWidget);
+      expect(find.text('Flat press'), findsOneWidget);
+      expect(find.text('Incline press'), findsOneWidget);
+      expect(find.text('Lower chest'), findsOneWidget);
+      expect(find.text('Chest flys'), findsOneWidget);
+      expect(find.text('Overview'), findsOneWidget);
+      expect(find.text('Isolate line'), findsOneWidget);
+
+      // Scroll to and tap Isolate line toggle
+      await tester.ensureVisible(find.text('Isolate line'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Isolate line'));
+      await tester.pumpAndSettle();
+      expect(find.text('Reset to all'), findsOneWidget);
+    });
+  });
+
+  group('Maxxi Authentication & Cloud Sync Tests', () {
+    tearDown(() {
+      ApiClient().resetHttpClient();
+    });
+
+    testWidgets('LoginScreen & SignUpScreen render Maxxi copy, validation, and password toggle',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final streakService = StreakService();
+      await tester.runAsync(() => streakService.init());
+      final authService = AuthService();
+      await tester.runAsync(() => authService.init(streakService: streakService));
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: streakService),
+            ChangeNotifierProvider.value(value: authService),
+          ],
+          child: const MaterialApp(home: AuthGate()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify Login screen Maxxi branding
+      expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.text('Welcome back'), findsOneWidget);
+      expect(
+        find.text('Sign in to keep your Maxxi streak alive.'),
+        findsOneWidget,
+      );
+      expect(find.text('Forgot password?'), findsOneWidget);
+      expect(find.text('Continue with Google'), findsOneWidget);
+      expect(find.text('Create an account'), findsOneWidget);
+
+      // Toggle password visibility
+      expect(find.byIcon(Icons.visibility_outlined), findsOneWidget);
+      await tester.tap(find.byIcon(Icons.visibility_outlined));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.visibility_off_outlined), findsOneWidget);
+
+      // Switch to Sign Up screen
+      await tester.ensureVisible(find.text('Create an account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create an account'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SignUpScreen), findsOneWidget);
+      expect(find.text('Start your streak'), findsOneWidget);
+      expect(find.text('Create Account'), findsOneWidget);
+
+      // Validate minimum 8-char password
+      final fields = find.byType(TextFormField);
+      await tester.enterText(fields.at(0), 'Alex Rivera');
+      await tester.enterText(fields.at(1), 'alex@maxxi.fit');
+      await tester.enterText(fields.at(2), '12345');
+      await tester.ensureVisible(find.text('Create Account'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Create Account'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Password must be at least 8 characters.'),
+        findsOneWidget,
+      );
+    });
+
+    test('AuthService login hydrates cloud state and logout isolates user cache',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final today = StreakService.formatDate(DateTime.now());
+
+      ApiClient().setHttpClientForTests(MockClient((request) async {
+        if (request.url.path == '/api/auth/login') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          if (body['password'] == 'WrongPass1') {
+            return http.Response(
+              jsonEncode({'error': 'Invalid email or password.'}),
+              401,
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'token': 'jwt_test_token_123',
+              'user': {
+                'id': 'user_abc',
+                'name': 'Alex Rivera',
+                'email': 'alex@maxxi.fit',
+                'authProvider': 'local',
+                'escalationStartHour': 17,
+                'hourlyNotificationsEnabled': true,
+              },
+              'state': {
+                'user': {
+                  'id': 'user_abc',
+                  'name': 'Alex Rivera',
+                  'email': 'alex@maxxi.fit',
+                },
+                'streak': {
+                  'streakCount': 5,
+                  'lastCompletedDate': today,
+                  'checkInCycleStartDate': today,
+                  'escalationStartHour': 17,
+                  'hourlyNotificationsEnabled': true,
+                },
+                'workouts': [
+                  {
+                    'category': 'chest_triceps',
+                    'date_string': today,
+                    'timestamp': DateTime.now().toIso8601String(),
+                    'notes': 'Flat press: 60/65/70 kg',
+                  },
+                ],
+                'weeklyCheckIns': [
+                  {
+                    'date_string': today,
+                    'timestamp': DateTime.now().toIso8601String(),
+                    'weight_value': 73.2,
+                    'weight_unit': 'kg',
+                    'weight_source': 'manual',
+                    'body_photo_path': 'cloud_photo.jpg',
+                    'streak_at_checkin': 5,
+                  },
+                ],
+                'exerciseSetsByCategory': {
+                  'chest_triceps': {
+                    'flat-press': ['60', '65', '70'],
+                  },
+                },
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      }));
+
+      final streakService = StreakService();
+      await streakService.init();
+      final authService = AuthService();
+      await authService.init(streakService: streakService);
+
+      // Wrong password throws clear ApiException
+      await expectLater(
+        () => authService.login(
+          email: 'alex@maxxi.fit',
+          password: 'WrongPass1',
+          streakService: streakService,
+        ),
+        throwsA(isA<ApiException>()),
+      );
+      expect(authService.isAuthenticated, isFalse);
+
+      // Valid login hydrates StreakService & local DB
+      await authService.login(
+        email: 'alex@maxxi.fit',
+        password: 'CorrectPass1',
+        streakService: streakService,
+      );
+      expect(authService.isAuthenticated, isTrue);
+      expect(authService.currentUser?.name, 'Alex Rivera');
+      expect(streakService.streakCount, 5);
+      expect(streakService.isCompletedToday, isTrue);
+      expect(streakService.escalationStartHour, 17);
+      expect(streakService.checkIns.length, 1);
+
+      // Logout clears user session & scoped local cache
+      await authService.logout(streakService: streakService);
+      expect(authService.isAuthenticated, isFalse);
+      expect(streakService.streakCount, 0);
+      expect(streakService.isCompletedToday, isFalse);
+      expect(streakService.checkIns, isEmpty);
     });
   });
 }

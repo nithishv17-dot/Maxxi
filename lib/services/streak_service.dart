@@ -7,11 +7,13 @@ import '../models/workout_entry.dart';
 import '../models/streak_state.dart';
 import '../models/weekly_checkin.dart';
 import 'database_service.dart';
+import 'cloud_sync_service.dart';
 import 'widget_service.dart';
 import 'notification_service.dart';
 
 class StreakService extends ChangeNotifier {
   final DatabaseService _db = DatabaseService();
+  final CloudSyncService _cloudSync = CloudSyncService();
   final NotificationService _notifications = NotificationService();
 
   StreakState _state = const StreakState(
@@ -62,6 +64,17 @@ class StreakService extends ChangeNotifier {
     await refreshStreakState();
     _isInitialized = true;
     notifyListeners();
+  }
+
+  /// Reloads preferences, database records, and streak state after auth changes or cloud sync.
+  Future<void> reloadFromStorage() async {
+    final prefs = await SharedPreferences.getInstance();
+    _escalationStartHour = prefs.getInt(AppConstants.keyEscalationStartHour) ??
+        AppConstants.defaultEscalationStartHour;
+    _hourlyNotificationsEnabled =
+        prefs.getBool(AppConstants.keyHourlyNotificationsEnabled) ?? false;
+    _isCheckInSimulated = false;
+    await refreshStreakState();
   }
 
   /// Evaluates the streak status, weekly check-in schedule, DB, and syncs widget
@@ -264,6 +277,8 @@ class StreakService extends ChangeNotifier {
       isWeeklyCheckInDue: false,
     );
 
+    await _cloudSync.pushWeeklyCheckIn(saved);
+
     notifyListeners();
     return saved;
   }
@@ -281,7 +296,7 @@ class StreakService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Logs a workout for today
+  /// Logs a workout for today (strictly enforced to 1 completion per day)
   Future<void> logWorkout({
     required WorkoutCategory category,
     String? notes,
@@ -289,6 +304,14 @@ class StreakService extends ChangeNotifier {
     final now = DateTime.now();
     final todayStr = formatDate(now);
     final prefs = await SharedPreferences.getInstance();
+
+    // Enforce single daily completion rule
+    final alreadyCompleted =
+        (_state.isCompletedToday && !_state.isTestOverride) ||
+            await _db.hasWorkoutOnDate(todayStr);
+    if (alreadyCompleted) {
+      return;
+    }
 
     // 1. Insert into database
     final entry = WorkoutEntry(
@@ -341,6 +364,8 @@ class StreakService extends ChangeNotifier {
     }
     await triggerRecurringCheckInReminderIfNeeded(prefs: prefs, now: now);
 
+    await _cloudSync.pushWorkout(entry: entry, streakCount: newStreak);
+
     notifyListeners();
   }
 
@@ -383,6 +408,7 @@ class StreakService extends ChangeNotifier {
     _hourlyNotificationsEnabled = enabled;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(AppConstants.keyHourlyNotificationsEnabled, enabled);
+    await _cloudSync.pushPreferences(hourlyNotificationsEnabled: enabled);
     notifyListeners();
   }
 
@@ -391,6 +417,7 @@ class StreakService extends ChangeNotifier {
     _escalationStartHour = hour;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setInt(AppConstants.keyEscalationStartHour, hour);
+    await _cloudSync.pushPreferences(escalationStartHour: hour);
     await refreshStreakState();
   }
 }

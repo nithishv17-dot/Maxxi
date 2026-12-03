@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import 'home_screen.dart';
+import 'strength_graphs_screen.dart';
 import 'history_screen.dart';
 import 'settings_screen.dart';
 
@@ -25,6 +26,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   Widget build(BuildContext context) {
     final screens = [
       const HomeScreen(),
+      const StrengthGraphsScreen(),
       const HistoryScreen(),
       const SettingsScreen(),
     ];
@@ -45,8 +47,12 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
           onTap: (index) => setState(() => _currentIndex = index),
           items: const [
             BottomNavigationBarItem(
-              icon: Icon(Icons.flash_on_rounded),
+              icon: Icon(Icons.bolt_rounded),
               label: 'Streak',
+            ),
+            BottomNavigationBarItem(
+              icon: Icon(Icons.show_chart_rounded),
+              label: 'Graphs',
             ),
             BottomNavigationBarItem(
               icon: Icon(Icons.calendar_month_rounded),
