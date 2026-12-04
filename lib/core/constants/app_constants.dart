@@ -2,7 +2,7 @@ class AppConstants {
   // App Identifiers
   static const String appName = 'Maxxi';
   static const String mascotName = 'Maxxi';
-  static const String appGroupId = 'group.com.reprage.reprage';
+  static const String appGroupId = 'group.com.maxxi.maxxi';
   static const String androidWidgetProvider = 'StreakWidgetProvider';
 
   // SharedPreferences & HomeWidget Keys
@@ -18,8 +18,8 @@ class AppConstants {
   static const String keyLastCompletedDate = 'widget_last_completed_date';
   static const String keyEscalationStartHour = 'pref_escalation_start_hour';
   static const String keyHourlyNotificationsEnabled = 'pref_hourly_notifications_enabled';
-  static const String keyDeepLinkPayload = 'reprage://log_workout';
-  static const String keyCheckInDeepLinkPayload = 'reprage://weekly_checkin';
+  static const String keyDeepLinkPayload = 'maxxi://log_workout';
+  static const String keyCheckInDeepLinkPayload = 'maxxi://weekly_checkin';
 
   // Weekly Check-In & Reminder keys
   static const String keyCheckInCycleStartDate = 'pref_checkin_cycle_start_date';
@@ -30,19 +30,18 @@ class AppConstants {
   // Authentication & Cloud Sync keys
   static const String keyAuthToken = 'auth_jwt_token';
   static const String keyAuthUserJson = 'auth_user_profile_json';
-  static const String keyApiBaseUrlOverride = 'api_base_url_override';
   static const String googleServerClientId = String.fromEnvironment(
     'GOOGLE_CLIENT_ID',
     defaultValue: '',
   );
   static const String apiBaseUrlEnv = String.fromEnvironment(
     'MAXXI_API_URL',
-    defaultValue: '',
+    defaultValue: 'https://maxxi-rho.vercel.app',
   );
 
   // Workmanager background task
-  static const String backgroundTaskHourlyCheck = 'com.reprage.hourly_escalation_check';
-  static const String backgroundTaskTag = 'reprage_escalation_sync';
+  static const String backgroundTaskHourlyCheck = 'com.maxxi.hourly_escalation_check';
+  static const String backgroundTaskTag = 'maxxi_escalation_sync';
 
   // Default values
   static const int defaultEscalationStartHour = 16; // 4:00 PM

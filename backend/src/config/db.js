@@ -1,16 +1,27 @@
 const dns = require('dns');
 const { MongoClient } = require('mongodb');
 
-let client = null;
-let dbInstance = null;
-let connectionPromise = null;
+/**
+ * Global connection cache so warm Vercel serverless invocations reuse
+ * the same MongoClient and Db instance instead of opening new sockets per request.
+ */
+const globalCache = globalThis.__maxxiMongoCache || {
+  client: null,
+  db: null,
+  promise: null,
+  indexesReady: false,
+};
+globalThis.__maxxiMongoCache = globalCache;
 
 /**
- * Ensures `mongodb+srv://` DNS SRV resolution works on Windows networks where
- * Node's c-ares default resolver (often router/loopback) returns ECONNREFUSED.
+ * On Windows local development networks where Node's c-ares default resolver
+ * returns ECONNREFUSED on SRV queries, fall back to public DNS for `mongodb+srv://`.
+ * Never alters DNS servers on Linux / Vercel serverless runtimes.
  */
-async function ensureSrvResolution(uri) {
-  if (!uri.startsWith('mongodb+srv://')) return;
+async function ensureWindowsSrvResolution(uri) {
+  if (process.platform !== 'win32' || !uri.startsWith('mongodb+srv://')) {
+    return;
+  }
   try {
     const afterScheme = uri.slice('mongodb+srv://'.length);
     const hostPart = (afterScheme.includes('@') ? afterScheme.split('@')[1] : afterScheme)
@@ -26,44 +37,63 @@ async function ensureSrvResolution(uri) {
 }
 
 /**
- * Connects to MongoDB Atlas using environment config and ensures indexes exist.
+ * Connects to MongoDB Atlas using `process.env.MONGODB_URI` with standard TLS
+ * and serverless-friendly timeouts, reusing cached connections across invocations.
  * @returns {Promise<import('mongodb').Db>}
  */
 async function connectToDatabase() {
-  if (dbInstance) {
-    return dbInstance;
+  if (globalCache.db) {
+    return globalCache.db;
   }
-  if (connectionPromise) {
-    return connectionPromise;
+  if (globalCache.promise) {
+    return globalCache.promise;
   }
 
-  connectionPromise = (async () => {
-    const uri = process.env.MONGODB_URI;
-    const dbName = process.env.MONGODB_DB_NAME || 'maxxi_app';
+  globalCache.promise = (async () => {
+    const uri = (process.env.MONGODB_URI || '').trim();
+    const dbName = (process.env.MONGODB_DB_NAME || 'maxxi_app').trim();
 
     if (!uri) {
       throw new Error('MONGODB_URI is missing in environment configuration.');
     }
 
-    await ensureSrvResolution(uri);
+    await ensureWindowsSrvResolution(uri);
 
     const mongoClient = new MongoClient(uri, {
       maxPoolSize: 10,
-      serverSelectionTimeoutMS: 10000,
+      minPoolSize: 0,
+      serverSelectionTimeoutMS: 5000,
+      connectTimeoutMS: 5000,
+      socketTimeoutMS: 20000,
     });
 
     await mongoClient.connect();
-    client = mongoClient;
     const db = mongoClient.db(dbName);
-    await ensureIndexes(db);
-    dbInstance = db;
+
+    if (!globalCache.indexesReady) {
+      await ensureIndexes(db);
+      globalCache.indexesReady = true;
+    }
+
+    globalCache.client = mongoClient;
+    globalCache.db = db;
     return db;
   })();
 
   try {
-    return await connectionPromise;
+    return await globalCache.promise;
   } catch (err) {
-    connectionPromise = null;
+    globalCache.promise = null;
+    if (
+      err &&
+      typeof err.message === 'string' &&
+      (err.message.includes('SSL alert number 80') ||
+        err.message.includes('TLSV1_ALERT_INTERNAL_ERROR'))
+    ) {
+      console.error(
+        '[Maxxi Backend] MongoDB Atlas TLS handshake failed (Alert 80). Verify Atlas Network Access IP Allowlist (e.g., 0.0.0.0/0 for Vercel) and cluster status.'
+      );
+    }
     throw err;
   }
 }
@@ -94,7 +124,7 @@ async function ensureIndexes(db) {
 }
 
 function hasDb() {
-  return Boolean(dbInstance);
+  return Boolean(globalCache.db);
 }
 
 /**
@@ -102,10 +132,10 @@ function hasDb() {
  * @returns {import('mongodb').Db}
  */
 function getDb() {
-  if (!dbInstance) {
+  if (!globalCache.db) {
     throw new Error('Database not initialized. Call connectToDatabase() first.');
   }
-  return dbInstance;
+  return globalCache.db;
 }
 
 /**
@@ -113,17 +143,19 @@ function getDb() {
  * @param {import('mongodb').Db | null} db
  */
 function setDbForTests(db) {
-  dbInstance = db;
-  connectionPromise = null;
+  globalCache.db = db;
+  globalCache.promise = null;
+  globalCache.indexesReady = Boolean(db);
 }
 
 async function closeDatabase() {
-  connectionPromise = null;
-  if (client) {
-    await client.close();
-    client = null;
-    dbInstance = null;
+  globalCache.promise = null;
+  globalCache.indexesReady = false;
+  if (globalCache.client) {
+    await globalCache.client.close();
+    globalCache.client = null;
   }
+  globalCache.db = null;
 }
 
 module.exports = {

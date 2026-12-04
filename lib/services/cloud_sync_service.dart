@@ -91,7 +91,7 @@ class CloudSyncService {
         final categoryId = entry.key.toString();
         if (entry.value is Map) {
           await prefs.setString(
-            'reprage_logged_sets_$categoryId',
+            'maxxi_logged_sets_$categoryId',
             jsonEncode(entry.value),
           );
         }
@@ -146,9 +146,9 @@ class CloudSyncService {
     await prefs.remove(AppConstants.keyCheckInCycleStartDate);
     await prefs.remove(AppConstants.keyLastWeeklyCheckInDate);
     await prefs.remove(AppConstants.keyLastCheckInReminderTs);
-    await prefs.remove('reprage_last_workout_summary');
+    await prefs.remove('maxxi_last_workout_summary');
     for (final cat in WorkoutCategory.values) {
-      await prefs.remove('reprage_logged_sets_${cat.id}');
+      await prefs.remove('maxxi_logged_sets_${cat.id}');
     }
   }
 

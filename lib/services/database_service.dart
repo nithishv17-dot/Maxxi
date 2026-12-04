@@ -12,8 +12,8 @@ class DatabaseService {
   DatabaseService._internal();
 
   Database? _db;
-  static const String _webStorageKey = 'reprage_web_workouts';
-  static const String _webCheckInsStorageKey = 'reprage_web_checkins';
+  static const String _webStorageKey = 'maxxi_web_workouts';
+  static const String _webCheckInsStorageKey = 'maxxi_web_checkins';
 
   /// Initializes database storage safely on both Native (SQLite) and Web (SharedPreferences)
   Future<void> init() async {
@@ -46,7 +46,7 @@ class DatabaseService {
 
   Future<Database> _initDatabase() async {
     final dbPath = await getDatabasesPath();
-    final path = p.join(dbPath, 'reprage_workouts.db');
+    final path = p.join(dbPath, 'maxxi_workouts.db');
 
     return await openDatabase(
       path,

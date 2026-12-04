@@ -1,4 +1,4 @@
-package com.reprage.reprage
+package com.maxxi.maxxi
 
 import io.flutter.embedding.android.FlutterActivity
 

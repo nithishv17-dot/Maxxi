@@ -61,10 +61,8 @@ class _LoginScreenState extends State<LoginScreen> {
     return Scaffold(
       backgroundColor: AuthPalette.surface,
       body: SafeArea(
-        child: Stack(
-          children: [
-            Center(
-              child: SingleChildScrollView(
+        child: Center(
+          child: SingleChildScrollView(
                 padding:
                     const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
                 child: ConstrainedBox(
@@ -228,24 +226,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
               ),
             ),
-
-            // Discreet Server Endpoint Config trigger
-            Positioned(
-              top: 8,
-              right: 8,
-              child: IconButton(
-                tooltip: 'Server connection settings',
-                onPressed: () => showServerConfigDialog(context),
-                icon: const Icon(
-                  Icons.cloud_outlined,
-                  color: AuthPalette.onSurfaceVariant,
-                  size: 20,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
+          ),
+        );
   }
 }

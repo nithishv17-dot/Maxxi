@@ -1,4 +1,4 @@
-package com.reprage.reprage
+package com.maxxi.maxxi
 
 import android.appwidget.AppWidgetManager
 import android.content.Context
@@ -32,7 +32,7 @@ class StreakWidgetProvider : HomeWidgetProvider() {
                 val pendingIntent = HomeWidgetLaunchIntent.getActivity(
                     context,
                     MainActivity::class.java,
-                    Uri.parse("reprage://log_workout")
+                    Uri.parse("maxxi://log_workout")
                 )
                 setOnClickPendingIntent(R.id.widget_container, pendingIntent)
 

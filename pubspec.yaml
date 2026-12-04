@@ -1,5 +1,5 @@
-name: reprage
-description: "RepRage - Offline-first daily workout streak accountability app with escalating 4x2 Home Screen Widget."
+name: maxxi
+description: "Maxxi - Daily workout streak accountability app with escalating 4x2 Home Screen Widget and cloud sync."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev

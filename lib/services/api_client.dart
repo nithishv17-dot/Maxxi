@@ -1,8 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
-import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
 
 class ApiException implements Exception {
@@ -21,7 +19,6 @@ class ApiClient {
   ApiClient._internal();
 
   http.Client _client = http.Client();
-  String? _baseUrlOverride;
 
   /// Allows swapping the underlying HTTP client in unit/widget tests.
   void setHttpClientForTests(http.Client client) {
@@ -33,45 +30,20 @@ class ApiClient {
   }
 
   String get defaultBaseUrl {
-    if (AppConstants.apiBaseUrlEnv.trim().isNotEmpty) {
-      return _normalizeBaseUrl(AppConstants.apiBaseUrlEnv);
+    final envUrl = AppConstants.apiBaseUrlEnv.trim();
+    if (envUrl.isNotEmpty) {
+      return _normalizeBaseUrl(envUrl);
     }
-    if (kIsWeb) {
-      return 'http://localhost:4000';
-    }
-    if (defaultTargetPlatform == TargetPlatform.android) {
-      return 'http://10.0.2.2:4000';
-    }
-    return 'http://localhost:4000';
+    return 'https://maxxi-rho.vercel.app';
   }
 
-  Future<String> getBaseUrl() async {
-    if (_baseUrlOverride != null && _baseUrlOverride!.isNotEmpty) {
-      return _baseUrlOverride!;
-    }
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(AppConstants.keyApiBaseUrlOverride);
-    if (saved != null && saved.trim().isNotEmpty) {
-      _baseUrlOverride = _normalizeBaseUrl(saved);
-      return _baseUrlOverride!;
-    }
-    return defaultBaseUrl;
-  }
-
-  Future<void> setBaseUrlOverride(String? url) async {
-    final prefs = await SharedPreferences.getInstance();
-    if (url == null || url.trim().isEmpty) {
-      _baseUrlOverride = null;
-      await prefs.remove(AppConstants.keyApiBaseUrlOverride);
-      return;
-    }
-    final normalized = _normalizeBaseUrl(url);
-    _baseUrlOverride = normalized;
-    await prefs.setString(AppConstants.keyApiBaseUrlOverride, normalized);
-  }
+  Future<String> getBaseUrl() async => defaultBaseUrl;
 
   String _normalizeBaseUrl(String raw) {
     var trimmed = raw.trim();
+    if (trimmed.startsWith('http://')) {
+      trimmed = 'https://${trimmed.substring('http://'.length)}';
+    }
     while (trimmed.endsWith('/')) {
       trimmed = trimmed.substring(0, trimmed.length - 1);
     }
@@ -87,6 +59,11 @@ class ApiClient {
   }) async {
     final base = await getBaseUrl();
     final uri = Uri.parse('$base$path');
+    if (uri.scheme != 'https') {
+      throw const ApiException(
+        'Insecure endpoint rejected. Standard HTTPS is required.',
+      );
+    }
     final headers = <String, String>{
       'Content-Type': 'application/json',
       'Accept': 'application/json',

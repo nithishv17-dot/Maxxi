@@ -111,7 +111,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
       final prefs = await SharedPreferences.getInstance();
       final merged = <String, double>{};
       for (final category in WorkoutCategory.values) {
-        final raw = prefs.getString('reprage_logged_sets_${category.id}');
+        final raw = prefs.getString('maxxi_logged_sets_${category.id}');
         if (raw != null && raw.isNotEmpty) {
           final decoded = jsonDecode(raw) as Map<String, dynamic>;
           decoded.forEach((exId, value) {

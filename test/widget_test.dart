@@ -5,24 +5,24 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:reprage/models/escalation_level.dart';
-import 'package:reprage/models/workout_entry.dart';
-import 'package:reprage/models/weekly_checkin.dart';
-import 'package:reprage/core/constants/app_constants.dart';
-import 'package:reprage/services/api_client.dart';
-import 'package:reprage/services/auth_service.dart';
-import 'package:reprage/services/database_service.dart';
-import 'package:reprage/services/streak_service.dart';
-import 'package:reprage/services/weight_ocr_service.dart';
-import 'package:reprage/screens/auth/auth_gate.dart';
-import 'package:reprage/screens/auth/login_screen.dart';
-import 'package:reprage/screens/auth/signup_screen.dart';
-import 'package:reprage/screens/widgets/streak_flame_icon.dart';
-import 'package:reprage/screens/widgets/streak_widget_preview.dart';
-import 'package:reprage/screens/weekly_checkin_screen.dart';
-import 'package:reprage/screens/home_screen.dart';
-import 'package:reprage/screens/muscle_exercises_screen.dart';
-import 'package:reprage/screens/strength_graphs_screen.dart';
+import 'package:maxxi/models/escalation_level.dart';
+import 'package:maxxi/models/workout_entry.dart';
+import 'package:maxxi/models/weekly_checkin.dart';
+import 'package:maxxi/core/constants/app_constants.dart';
+import 'package:maxxi/services/api_client.dart';
+import 'package:maxxi/services/auth_service.dart';
+import 'package:maxxi/services/database_service.dart';
+import 'package:maxxi/services/streak_service.dart';
+import 'package:maxxi/services/weight_ocr_service.dart';
+import 'package:maxxi/screens/auth/auth_gate.dart';
+import 'package:maxxi/screens/auth/login_screen.dart';
+import 'package:maxxi/screens/auth/signup_screen.dart';
+import 'package:maxxi/screens/widgets/streak_flame_icon.dart';
+import 'package:maxxi/screens/widgets/streak_widget_preview.dart';
+import 'package:maxxi/screens/weekly_checkin_screen.dart';
+import 'package:maxxi/screens/home_screen.dart';
+import 'package:maxxi/screens/muscle_exercises_screen.dart';
+import 'package:maxxi/screens/strength_graphs_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -477,8 +477,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Verify Login screen Maxxi branding
+      // Verify Login screen Maxxi branding & fixed HTTPS Vercel endpoint
+      expect(ApiClient().defaultBaseUrl, 'https://maxxi-rho.vercel.app');
+      expect(Uri.parse(ApiClient().defaultBaseUrl).scheme, 'https');
       expect(find.byType(LoginScreen), findsOneWidget);
+      expect(find.byIcon(Icons.cloud_outlined), findsNothing);
       expect(find.text('Welcome back'), findsOneWidget);
       expect(
         find.text('Sign in to keep your Maxxi streak alive.'),
@@ -500,6 +503,7 @@ void main() {
       await tester.tap(find.text('Create an account'));
       await tester.pumpAndSettle();
       expect(find.byType(SignUpScreen), findsOneWidget);
+      expect(find.byIcon(Icons.cloud_outlined), findsNothing);
       expect(find.text('Start your streak'), findsOneWidget);
       expect(find.text('Create Account'), findsOneWidget);
 

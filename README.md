@@ -1,7 +1,7 @@
-# 🔥 RepRage — Daily Workout Streak Accountability App
+# 🔥 Maxxi — Daily Workout Streak Accountability App
 
 <p align="center">
-  <b>RepRage</b> is a production-ready, offline-first mobile application featuring <b>Max</b>, the furious fitness mascot who escalates his anger on your Android 4x2 Home Screen Widget if you haven't logged today's workout.
+  <b>Maxxi</b> is a production-ready, cloud-synced mobile application featuring <b>Maxxi</b>, the accountability mascot who escalates on your Android 2x1 Home Screen Widget if you haven't logged today's workout.
 </p>
 
 ---
@@ -58,7 +58,7 @@ Maxxi/
 ├── android/
 │   └── app/src/main/
 │       ├── AndroidManifest.xml                  # AppWidgetProvider & deep link config
-│       ├── kotlin/com/reprage/reprage/
+│       ├── kotlin/com/maxxi/maxxi/
 │       │   ├── MainActivity.kt                  # Flutter host activity
 │       │   └── StreakWidgetProvider.kt          # Native 4x2 HomeWidgetProvider
 │       └── res/
@@ -119,5 +119,5 @@ flutter run
 ### 4. Adding the 4x2 Widget to Android Home Screen
 1. Long-press on your Android launcher home screen.
 2. Select **Widgets**.
-3. Search for **RepRage** and drag the **4x2 Mascot Streak Accountability** widget to your screen.
-4. Tapping anywhere on the widget will directly open RepRage into the workout logger.
+3. Search for **Maxxi** and drag the **2x1 Mascot Streak Accountability** widget to your screen.
+4. Tapping anywhere on the widget will directly open Maxxi into the workout logger.

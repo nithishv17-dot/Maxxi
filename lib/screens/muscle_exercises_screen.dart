@@ -67,7 +67,7 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
   Map<String, List<String>> _loggedSets = {};
   bool _isSavingWorkout = false;
 
-  String get _storageKey => 'reprage_logged_sets_${widget.category.id}';
+  String get _storageKey => 'maxxi_logged_sets_${widget.category.id}';
 
   @override
   void initState() {
@@ -444,7 +444,7 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
         'savedAt': DateTime.now().toIso8601String(),
       };
       await prefs.setString(
-        'reprage_last_workout_summary',
+        'maxxi_last_workout_summary',
         jsonEncode(summaryPayload),
       );
       await _persistSets();

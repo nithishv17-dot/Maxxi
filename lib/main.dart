@@ -60,19 +60,19 @@ void main() async {
         ChangeNotifierProvider.value(value: streakService),
         ChangeNotifierProvider.value(value: authService),
       ],
-      child: const RepRageApp(),
+      child: const MaxxiApp(),
     ),
   );
 }
 
-class RepRageApp extends StatefulWidget {
-  const RepRageApp({super.key});
+class MaxxiApp extends StatefulWidget {
+  const MaxxiApp({super.key});
 
   @override
-  State<RepRageApp> createState() => _RepRageAppState();
+  State<MaxxiApp> createState() => _MaxxiAppState();
 }
 
-class _RepRageAppState extends State<RepRageApp> {
+class _MaxxiAppState extends State<MaxxiApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   StreamSubscription<String>? _notificationTapSub;
 

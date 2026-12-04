@@ -24,12 +24,12 @@ class NotificationService {
     return payload;
   }
 
-  static const String channelId = 'reprage_escalation_channel';
+  static const String channelId = 'maxxi_escalation_channel';
   static const String channelName = 'Streak Accountability Alerts';
   static const String channelDescription =
       'Hourly escalation nudges from Maxxi to keep your workout streak alive.';
 
-  static const String checkInChannelId = 'reprage_weekly_checkin_channel';
+  static const String checkInChannelId = 'maxxi_weekly_checkin_channel';
   static const String checkInChannelName = '7th-Day Weekly Check-In Reminders';
   static const String checkInChannelDescription =
       'Recurring reminders on day 7 until your weekly physique photo and weight check-in are completed.';

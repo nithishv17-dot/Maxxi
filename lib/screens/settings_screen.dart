@@ -5,7 +5,6 @@ import '../../core/theme/app_theme.dart';
 import '../../models/escalation_level.dart';
 import '../../services/auth_service.dart';
 import '../../services/streak_service.dart';
-import 'auth/auth_widgets.dart';
 import 'weekly_checkin_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -83,15 +82,6 @@ class SettingsScreen extends StatelessWidget {
                                   ),
                                 ),
                               ],
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Server connection settings',
-                            onPressed: () => showServerConfigDialog(context),
-                            icon: const Icon(
-                              Icons.cloud_outlined,
-                              color: AppTheme.textMuted,
-                              size: 20,
                             ),
                           ),
                         ],

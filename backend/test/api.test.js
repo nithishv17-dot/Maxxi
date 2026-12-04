@@ -317,8 +317,12 @@ test('Auth validation, bcrypt hashing, JWT session, single daily completion, and
 
 test('Vercel entrypoint app.js exports Express app without starting a server loop', async () => {
   const vercelApp = require('../app');
+  const srcApp = require('../src/app');
   assert.equal(typeof vercelApp, 'function');
   assert.equal(typeof vercelApp.use, 'function');
+  assert.equal(typeof srcApp, 'function');
+  assert.equal(typeof srcApp.createApp, 'function');
+
   const tempServer = vercelApp.listen(0, '127.0.0.1');
   await new Promise((resolve) => tempServer.once('listening', resolve));
   const { port } = tempServer.address();
@@ -327,4 +331,37 @@ test('Vercel entrypoint app.js exports Express app without starting a server loo
   const body = await healthRes.json();
   assert.equal(body.ok, true);
   await new Promise((resolve) => tempServer.close(resolve));
+});
+
+test('Error handler sanitizes raw OpenSSL/MongoDB driver errors from client response', async () => {
+  setDbForTests({
+    collection() {
+      const err = new Error(
+        '80AE92B5B07F0000:error:0A000438:SSL routines:ssl3_read_bytes:tlsv1 alert internal error on ac-u3zl1bw-shard-00-01.4eztfsr.mongodb.net:27017'
+      );
+      err.name = 'MongoServerSelectionError';
+      throw err;
+    },
+  });
+
+  const testApp = createApp();
+  const tempServer = testApp.listen(0, '127.0.0.1');
+  await new Promise((resolve) => tempServer.once('listening', resolve));
+  const { port } = tempServer.address();
+
+  const res = await fetch(`http://127.0.0.1:${port}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email: 'alex@maxxi.fit', password: 'Password123!' }),
+  });
+  assert.equal(res.status, 503);
+  const json = await res.json();
+  assert.equal(
+    json.error,
+    'Cloud database is temporarily unavailable. Please try again shortly.'
+  );
+  assert.doesNotMatch(json.error, /SSL routines|tlsv1|ac-u3zl1bw|mongodb\.net/i);
+
+  await new Promise((resolve) => tempServer.close(resolve));
+  setDbForTests(mockDb);
 });

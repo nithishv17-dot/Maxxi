@@ -12,8 +12,7 @@
     <application
         android:label="Maxxi"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher"
-        android:usesCleartextTraffic="true">
+        android:icon="@mipmap/ic_launcher">
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -42,15 +41,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data
-                    android:scheme="reprage"
+                    android:scheme="maxxi"
                     android:host="log_workout" />
                 <data
-                    android:scheme="reprage"
+                    android:scheme="maxxi"
                     android:host="weekly_checkin" />
             </intent-filter>
         </activity>
 
-        <!-- RepRage 2x1 Home Screen Widget Receiver -->
+        <!-- Maxxi 2x1 Home Screen Widget Receiver -->
         <receiver
             android:name=".StreakWidgetProvider"
             android:exported="true">

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
-import '../../services/api_client.dart';
 import '../../services/auth_service.dart';
 import '../../services/streak_service.dart';
 
@@ -398,90 +397,6 @@ class _GoogleLogoPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}
-
-/// Interactive server URL configuration dialog for pointing Android/Web clients at local LAN or cloud URL.
-Future<void> showServerConfigDialog(BuildContext context) async {
-  final current = await ApiClient().getBaseUrl();
-  if (!context.mounted) return;
-  final controller = TextEditingController(text: current);
-
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) {
-      return AlertDialog(
-        backgroundColor: AuthPalette.container,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: AuthPalette.outlineVariant),
-        ),
-        title: const Text(
-          'Maxxi Cloud Server URL',
-          style: TextStyle(
-            color: AuthPalette.onSurface,
-            fontWeight: FontWeight.w700,
-            fontSize: 17,
-          ),
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              'Default: ${ApiClient().defaultBaseUrl}\nUse your computer LAN IP (e.g., http://192.168.1.10:4000) on a physical device.',
-              style: const TextStyle(
-                color: AuthPalette.onSurfaceVariant,
-                fontSize: 12,
-                height: 1.4,
-              ),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: controller,
-              style: const TextStyle(color: AuthPalette.onSurface, fontSize: 13),
-              decoration: InputDecoration(
-                hintText: 'http://10.0.2.2:4000',
-                hintStyle: const TextStyle(color: AuthPalette.onSurfaceVariant),
-                filled: true,
-                fillColor: AuthPalette.containerLowest,
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: AuthPalette.outlineVariant),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: AuthPalette.brandOrange),
-                ),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () async {
-              await ApiClient().setBaseUrlOverride(null);
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text(
-              'Reset Default',
-              style: TextStyle(color: AuthPalette.onSurfaceVariant),
-            ),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AuthPalette.brandOrange,
-              foregroundColor: AuthPalette.surface,
-            ),
-            onPressed: () async {
-              await ApiClient().setBaseUrlOverride(controller.text);
-              if (ctx.mounted) Navigator.of(ctx).pop();
-            },
-            child: const Text('Save'),
-          ),
-        ],
-      );
-    },
-  );
 }
 
 /// Interactive Forgot / Reset Password flow backed by `/api/auth/forgot-password` and `/api/auth/reset-password`.
