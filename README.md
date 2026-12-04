@@ -1,124 +1,165 @@
-# 🔥 Maxxi — Daily Workout Streak Accountability App
+# 🔥 Maxxi — Workout Accountability & Strength Tracker
 
-<p align="center">
-  <b>Maxxi</b> is a production-ready, cloud-synced mobile application featuring <b>Maxxi</b>, the accountability mascot who escalates on your Android 2x1 Home Screen Widget if you haven't logged today's workout.
-</p>
+**Maxxi** is a dark-mode Flutter workout accountability and strength-tracking application paired with an escalating Android Home Screen Widget (`com.maxxi.maxxi`) and a Node.js/Express + MongoDB Atlas serverless cloud-sync backend.
 
 ---
 
-## 📸 Key Features
+## ✨ Core Features
 
-- **🔥 4x2 Android Home Screen Widget:**
-  - Standard 4x2 grid cells (`minWidth="250dp"`, `minHeight="110dp"`, resizable).
-  - Strictly clean rounded corners (`20dp` radius), no distracting neon or outer glow, no clock/time labels.
-  - Flame icon with large bold streak counter (e.g. `🔥 8`).
-  - Short status quote (2 lines max, bold white text).
-  - High-res transparent 3D character asset of Max on the right.
-  - Tapping anywhere on the widget launches the app directly into the quick workout logger.
-
-- **😡 The 6-Level Escalation Engine (When Today = INCOMPLETE):**
-  Between 4:00 PM and 10:00 PM, Max automatically shifts through 6 anger levels to hold you accountable:
-  | Level | Time Window | Background Color | Mascot Status Quote | Mascot Asset |
-  | :--- | :--- | :--- | :--- | :--- |
-  | **Completed** | Anytime after logging | `#1E3A8A` (Calm Blue) | *"Streak Safe!"* | `max_completed.png` |
-  | **Level 1** | 4:00 PM (16:00) | `#1E293B` (Dark Slate Blue) | *"Come back soon!"* | `max_level_1.png` |
-  | **Level 2** | 5:00 PM (17:00) | `#1E3A3A` (Muted Teal) | *"Still waiting..."* | `max_level_2.png` |
-  | **Level 3** | 6:00 PM (18:00) | `#4A3B10` (Dark Amber/Gold) | *"Are we going?"* | `max_level_3.png` |
-  | **Level 4** | 7:00 PM (19:00) | `#9A3412` (Burnt Orange) | *"YOU PROMISED!"* | `max_level_4.png` |
-  | **Level 5** | 8:00 PM – 9:59 PM | `#7F1D1D` (Deep Crimson) | *"GO TO THE GYM NOW!"* | `max_level_5.png` |
-  | **Level 6** | 10:00 PM – 11:59 PM | `#1C0A00` + Fire `#EA580C` | *"STREAK IS ON FIRE!"* | `max_level_6.png` |
-
-- **🎯 Core Streak Rules & State Machine:**
-  - **Daily Goal:** Log at least 1 of 4 workout categories per day (**Strength**, **Cardio**, **Core/Abs**, **Mobility/Walk**) to maintain your streak.
-  - **Instant Gratification:** Logging a workout marks today as `COMPLETED`, increments the streak counter by `+1`, and immediately switches the Home Screen Widget to the **Completed State** (`#1E3A8A`).
-  - **Midnight Reset:** If no workout is logged by 11:59 PM, the streak resets to `0` at midnight.
-
-- **⚙️ Background Hourly Scheduling:**
-  - Backed by `workmanager` executing offline background checks every 15 minutes to guarantee timely hourly widget transitions between 4:00 PM and midnight.
-  - Optional hourly push notifications with `flutter_local_notifications` mirroring Max's current anger level.
-
-- **🧪 Widget Tester (Debug Mode):**
-  - Settings screen features 7 one-tap manual test buttons (Levels 1–6 + Completed) to push and preview any rage level in real-time.
+- **Accountability Escalation & Native Android Widget (`StreakWidgetProvider.kt`)**:
+  - Track daily consistency across four training splits: **Chest & Triceps**, **Back & Biceps**, **Shoulder & Cardio**, and **Legs & Forearms** (one logged workout per day completes your daily goal).
+  - Escalates hourly on your Android Home Screen Widget when today's workout is incomplete (`Level 1`–`Level 6`, driven offline by `workmanager` and optional local notifications) and switches to **Completed** (`Streak Safe!`) immediately after logging.
+- **Muscle Exercises & Set Logger (`muscle_exercises_screen.dart`)**:
+  - Collapsible muscle groups with a modal set logger supporting **Single-Box (`12 rps` ON)** (`[weight] kg`, defaulting to 12 reps) and **Double-Box (`12 rps` OFF)** (`[weight] × [reps] reps`) modes.
+  - Per-set **Dumbbell `2×` toggle** doubles single-dumbbell weight for live **Session Volume** and saved set tokens.
+  - Displays exercise **PR** and **Previous** session benchmarks right above the set inputs.
+- **Calendar-Bucketed Strength Graphs & History (`strength_graphs_screen.dart`, `history_screen.dart`)**:
+  - Plots **Self Weight** and muscle-group exercises across real Monday-anchored calendar weeks (`W1`–`W8`) with true per-point dates (`dd MMM yyyy`), aggregating same-day sets cleanly instead of creating false multi-week progression.
+  - Includes **Weight** | **Volume** metric toggles, **PR** / **Prev** strips, multi-line **Overview** vs. **Isolate line** views, monthly workout calendar, and volume notes.
+- **Weekly Check-In Scale OCR (`weekly_checkin_screen.dart`)**:
+  - Guides weekly weigh-in photos and extracts scale weight automatically via ML Kit text recognition (`google_mlkit_text_recognition`).
+- **Multi-User Isolation & Google OAuth (`auth_service.dart`, `backend/`)**:
+  - Supports Email/Password auth and native Google Sign-In (`idToken` verified server-side via `google-auth-library` and issued a session JWT).
+  - Every query, sync endpoint, and local cache (`SharedPreferences` / SQLite) is strictly scoped to `userId`; new accounts start completely empty.
 
 ---
 
-## 🎨 Design System
+## 🛠 Tech Stack
 
-- **Background Surfaces:** `#0B0F17` (primary background), `#121316` (cards & bottom sheets)
-- **Primary Accent:** `#FF6B00` (warm workout orange)
-- **Typography:** Bold modern sans-serif
-- **Dark Mode:** 100% minimalist dark mode built for high contrast and OLED efficiency.
+- **Mobile App**: Flutter / Dart (`^3.11.1`), Provider, SQLite (`sqflite`), `shared_preferences`, `home_widget`, `workmanager`, `flutter_local_notifications`, `google_sign_in`, `google_mlkit_text_recognition`
+- **Android Host**: Kotlin (`MainActivity.kt`, `StreakWidgetProvider.kt`), Gradle Kotlin DSL
+- **Backend API**: Node.js, Express (`^4.21.2`), MongoDB Atlas (`mongodb`), `bcryptjs`, `jsonwebtoken`, `google-auth-library`, deployed on Vercel (`backend/app.js` + `backend/vercel.json`)
+- **Testing & Linting**: `flutter_test`, `flutter_lints`, Node built-in test runner (`node --test`)
 
 ---
 
-## 📁 Project Structure
+## 📁 Repository Structure
 
-```
+```text
 Maxxi/
+├── .gitignore                        # Excludes build/, .dart_tool/, .gradle/, node_modules/, .env, keystores & OS junk
+├── .metadata                         # Flutter project metadata
+├── README.md                         # Project documentation
+├── analysis_options.yaml             # Dart static analysis & lint rules
+├── pubspec.yaml                      # Flutter dependencies & asset declarations
+├── pubspec.lock                      # Locked Dart/Flutter package versions
 ├── android/
-│   └── app/src/main/
-│       ├── AndroidManifest.xml                  # AppWidgetProvider & deep link config
-│       ├── kotlin/com/maxxi/maxxi/
-│       │   ├── MainActivity.kt                  # Flutter host activity
-│       │   └── StreakWidgetProvider.kt          # Native 4x2 HomeWidgetProvider
-│       └── res/
-│           ├── drawable/                        # Transparent mascot PNGs & 20dp XML shapes
-│           ├── layout/streak_widget.xml         # 4x2 Native Android RemoteViews layout
-│           └── xml/streak_widget_info.xml       # AppWidgetProvider meta-data (min 250x110dp)
+│   ├── .gitignore                    # Android build & local credential ignores
+│   ├── build.gradle.kts              # Root Gradle configuration
+│   ├── settings.gradle.kts           # Gradle module & plugin resolution
+│   ├── gradle.properties             # Gradle & AndroidX properties
+│   ├── gradle/wrapper/
+│   │   └── gradle-wrapper.properties # Pinned Gradle distribution version
+│   └── app/
+│       ├── build.gradle.kts          # Application ID (com.maxxi.maxxi) & build config
+│       ├── proguard-rules.pro        # R8/ProGuard rules
+│       └── src/
+│           ├── debug/AndroidManifest.xml
+│           ├── profile/AndroidManifest.xml
+│           └── main/
+│               ├── AndroidManifest.xml
+│               ├── kotlin/com/maxxi/maxxi/
+│               │   ├── MainActivity.kt
+│               │   └── StreakWidgetProvider.kt
+│               └── res/              # Native widget XML layouts, drawables & launcher mipmaps
 ├── assets/
-│   └── mascot/                                  # max_completed.png, max_level_1.png .. max_level_6.png
+│   ├── icon/                         # App launcher icon & Set Logger 2x dumbbell button icon
+│   └── mascot/                       # In-app Maxxi mascot & escalation backgrounds
+├── backend/
+│   ├── .env.example                  # Sample backend environment variables
+│   ├── package.json                  # Express API dependencies & test script
+│   ├── package-lock.json             # Locked Node.js dependencies
+│   ├── vercel.json                   # Vercel serverless routing -> backend/app.js
+│   ├── app.js                        # Vercel serverless Express entrypoint
+│   ├── server.js                     # Local HTTP server entrypoint
+│   ├── src/
+│   │   ├── app.js                    # Express app factory & sanitized error handler
+│   │   ├── config/db.js              # Serverless-cached MongoDB Atlas connection
+│   │   ├── middleware/auth.js        # JWT auth middleware (req.userId)
+│   │   ├── routes/auth.js            # Register, login & Google ID token verification
+│   │   ├── routes/sync.js            # User-scoped workouts, check-ins, settings & set history sync
+│   │   └── services/userState.js     # Clean initial user state builder & loader
+│   └── test/
+│       └── api.test.js               # Backend auth, error sanitization & isolation tests
 ├── lib/
-│   ├── main.dart                                # App entry point, widget launch handler & theme
+│   ├── main.dart                     # Flutter entrypoint, provider wiring & widget launch handler
 │   ├── core/
-│   │   ├── constants/app_constants.dart         # Preferences, tasks, widget keys & categories
-│   │   └── theme/app_theme.dart                 # Minimalist Dark Theme (#0B0F17, #121316, #FF6B00)
-│   ├── models/
-│   │   ├── escalation_level.dart                # EscalationConfig state engine (Levels 1–6 + Safe)
-│   │   ├── streak_state.dart                    # Reactive streak state model
-│   │   └── workout_entry.dart                   # SQLite workout history entity
-│   ├── services/
-│   │   ├── background_worker.dart               # Workmanager hourly background scheduler
-│   │   ├── database_service.dart                # SQLite database for offline workout logging
-│   │   ├── notification_service.dart            # FlutterLocalNotifications for hourly nudges
-│   │   ├── streak_service.dart                  # State management & daily streak state machine
-│   │   └── widget_service.dart                  # HomeWidget platform sync service
-│   └── screens/
-│       ├── home_screen.dart                     # Live 4x2 widget preview, streak, weekly dots & panel
-│       ├── history_screen.dart                  # Monthly calendar highlighting completed workout days
-│       ├── settings_screen.dart                 # Nudges toggle, start hour slider & Widget Tester
-│       ├── main_navigation_screen.dart          # Bottom navigation bar shell
-│       └── widgets/
-│           ├── streak_widget_preview.dart       # Pixel-perfect in-app 4x2 widget preview
-│           ├── weekly_dots_card.dart            # Weekly 7-day progress dots card
-│           └── workout_logging_panel.dart       # Bottom-anchored 4-category workout logger
+│   │   ├── constants/app_constants.dart
+│   │   └── theme/app_theme.dart
+│   ├── models/                       # auth_user, escalation_level, exercise_log, streak_state, weekly_checkin, workout_entry
+│   ├── screens/                      # home, muscle_exercises, strength_graphs, history, weekly_checkin, settings, auth/, widgets/
+│   └── services/                     # api_client, auth, cloud_sync, database, notifications, photo_storage, streak, weight_ocr, widget, background_worker
 ├── scripts/
-│   └── generate_mascot.py                       # Asset generator for Max across all 7 states
+│   └── generate_mascot.py            # Mascot asset helper script
 ├── test/
-│   └── widget_test.dart                         # Comprehensive unit & widget tests
-└── pubspec.yaml                                 # Dependencies & asset declarations
+│   └── widget_test.dart              # Unit & widget test suite
+└── web/                              # Flutter web entrypoint, manifest & icons
 ```
 
 ---
 
-## 🚀 Getting Started
+## 🚀 Setup & Local Development
 
-### 1. Prerequisites
-- Flutter SDK (3.11+ / Dart 3+)
-- Android SDK (API level 21+)
+### Prerequisites
+- **Flutter SDK** (`^3.11.1`) and **Android SDK** (API 21+)
+- **Node.js** (18+) and a **MongoDB Atlas** cluster (for backend sync)
 
-### 2. Install Dependencies
+### 1. Backend Setup (`backend/`)
+```bash
+cd backend
+cp .env.example .env
+npm install
+```
+Fill in `backend/.env` with your MongoDB Atlas URI (`MONGODB_URI`), database name (`MONGODB_DB_NAME`), JWT secret (`JWT_SECRET`), and Web OAuth Client ID (`GOOGLE_CLIENT_ID`), then start the local dev server:
+```bash
+npm start
+```
+For production deployment on Vercel, set the same environment variables in your Vercel project dashboard (routed via `backend/vercel.json` to `backend/app.js`).
+
+### 2. Flutter App Setup & Run
 ```bash
 flutter pub get
+flutter run --dart-define=GOOGLE_CLIENT_ID=<YOUR_WEB_OAUTH_CLIENT_ID>
 ```
-
-### 3. Run the App & Google Sign-In Configuration
-Pass your Web OAuth Client ID via `--dart-define` (must match `GOOGLE_CLIENT_ID` in `backend/.env` / Vercel env vars):
+Optional backend override for local testing (defaults to `https://maxxi-rho.vercel.app`):
 ```bash
-flutter run --dart-define=GOOGLE_CLIENT_ID=57219954065-ntq2tpaj57jgqcqivedd09cjfaqnl6e1.apps.googleusercontent.com
+flutter run \
+  --dart-define=GOOGLE_CLIENT_ID=<YOUR_WEB_OAUTH_CLIENT_ID> \
+  --dart-define=MAXXI_API_URL=http://10.0.2.2:4000
 ```
 
-### 4. Adding the 4x2 Widget to Android Home Screen
-1. Long-press on your Android launcher home screen.
-2. Select **Widgets**.
-3. Search for **Maxxi** and drag the **2x1 Mascot Streak Accountability** widget to your screen.
-4. Tapping anywhere on the widget will directly open Maxxi into the workout logger.
+---
+
+## 🧪 Verification & Testing
+
+Run static analysis, Flutter tests, and backend tests:
+```bash
+# Flutter analysis & unit/widget suite
+flutter analyze
+flutter test
+
+# Backend API tests
+cd backend && npm test
+```
+
+---
+
+## 📦 Building & Signing the Android Release APK
+
+Build the release APK with your Web OAuth Client ID compiled into the app:
+```bash
+flutter build apk --release --dart-define=GOOGLE_CLIENT_ID=<YOUR_WEB_OAUTH_CLIENT_ID>
+```
+Verify the generated APK and inspect its signing certificate fingerprint:
+```bash
+apksigner verify --print-certs build/app/outputs/flutter-apk/app-release.apk
+```
+
+---
+
+## 🔐 Environment & Signing Notes
+
+- **Secrets & Keystores**: Never commit `backend/.env`, `*.jks`, `*.keystore`, `key.properties`, or `android/local.properties`. Only `backend/.env.example` should be committed as a template.
+- **Google OAuth Configuration**:
+  1. Register package name **`com.maxxi.maxxi`** and the **SHA-1 certificate fingerprint** printed by `apksigner verify --print-certs` on your Google Cloud **Android** OAuth 2.0 Client.
+  2. Pass your Google Cloud **Web** OAuth 2.0 Client ID identically to both Flutter (`--dart-define=GOOGLE_CLIENT_ID=...`) and the backend (`GOOGLE_CLIENT_ID` in `backend/.env` / Vercel).
