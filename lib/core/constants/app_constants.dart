@@ -32,7 +32,8 @@ class AppConstants {
   static const String keyAuthUserJson = 'auth_user_profile_json';
   static const String googleServerClientId = String.fromEnvironment(
     'GOOGLE_CLIENT_ID',
-    defaultValue: '',
+    defaultValue:
+        '57219954065-gp6oj91hc47p9ed2797r0clqjkf1fote.apps.googleusercontent.com',
   );
   static const String apiBaseUrlEnv = String.fromEnvironment(
     'MAXXI_API_URL',

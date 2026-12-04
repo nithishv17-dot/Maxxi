@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
 import '../models/auth_user.dart';
@@ -10,6 +12,10 @@ import 'streak_service.dart';
 class AuthService extends ChangeNotifier {
   final ApiClient _api = ApiClient();
   final CloudSyncService _sync = CloudSyncService();
+
+  static Future<void>? _googleInitFuture;
+  static String? _initializedGoogleClientId;
+  Future<String?> Function()? _googleTokenFetcherForTests;
 
   AuthUser? _currentUser;
   String? _token;
@@ -89,6 +95,100 @@ class AuthService extends ChangeNotifier {
     );
 
     await _applyAuthResponse(res, streakService: streakService);
+  }
+
+  bool get supportsNativeGoogleSignIn {
+    if (_googleTokenFetcherForTests != null) return true;
+    try {
+      return GoogleSignIn.instance.supportsAuthenticate();
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Injects a mock Google ID token provider for unit/widget tests.
+  void setGoogleTokenFetcherForTests(Future<String?> Function()? fetcher) {
+    _googleTokenFetcherForTests = fetcher;
+  }
+
+  Future<void> _ensureGoogleInitialized() async {
+    final googleClientId = AppConstants.googleServerClientId.trim();
+    if (googleClientId.isEmpty) {
+      throw const ApiException(
+        'Google Sign-In Client ID is not configured (--dart-define=GOOGLE_CLIENT_ID).',
+      );
+    }
+
+    if (_googleInitFuture != null &&
+        _initializedGoogleClientId == googleClientId) {
+      return _googleInitFuture!;
+    }
+
+    _initializedGoogleClientId = googleClientId;
+    _googleInitFuture = GoogleSignIn.instance.initialize(
+      clientId: kIsWeb ? googleClientId : null,
+      serverClientId: kIsWeb ? null : googleClientId,
+    );
+    try {
+      await _googleInitFuture!;
+    } catch (e) {
+      _googleInitFuture = null;
+      _initializedGoogleClientId = null;
+      rethrow;
+    }
+  }
+
+  /// Opens the native Google account picker, gets an ID token, and exchanges it for a Maxxi JWT.
+  Future<void> signInWithGoogle({
+    required StreakService streakService,
+  }) async {
+    if (_googleTokenFetcherForTests != null) {
+      final token = await _googleTokenFetcherForTests!();
+      if (token == null || token.trim().isEmpty) {
+        throw const ApiException('Google sign-in was cancelled.');
+      }
+      await signInWithGoogleToken(
+        idToken: token.trim(),
+        streakService: streakService,
+      );
+      return;
+    }
+
+    await _ensureGoogleInitialized();
+
+    if (!GoogleSignIn.instance.supportsAuthenticate()) {
+      throw const ApiException(
+        'Native Google Sign-In is unavailable on this platform.',
+      );
+    }
+
+    try {
+      final account = await GoogleSignIn.instance.authenticate();
+      final idToken = account.authentication.idToken;
+      if (idToken == null || idToken.trim().isEmpty) {
+        throw const ApiException(
+          'Google sign-in did not return an ID token. Verify GOOGLE_CLIENT_ID and Android SHA-1.',
+        );
+      }
+      await signInWithGoogleToken(
+        idToken: idToken.trim(),
+        streakService: streakService,
+      );
+    } on GoogleSignInException catch (e) {
+      switch (e.code) {
+        case GoogleSignInExceptionCode.canceled:
+          throw const ApiException('Google sign-in was cancelled.');
+        case GoogleSignInExceptionCode.interrupted:
+          throw const ApiException('Google sign-in was interrupted. Please try again.');
+        default:
+          final desc = (e.description ?? '').trim();
+          throw ApiException(
+            desc.isNotEmpty
+                ? 'Google sign-in failed: $desc'
+                : 'Google sign-in failed (${e.code.name}).',
+          );
+      }
+    }
   }
 
   Future<void> signInWithGoogleToken({
@@ -173,6 +273,12 @@ class AuthService extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(AppConstants.keyAuthToken);
     await prefs.remove(AppConstants.keyAuthUserJson);
+
+    if (!kIsWeb && _googleInitFuture != null) {
+      try {
+        await GoogleSignIn.instance.signOut();
+      } catch (_) {}
+    }
 
     _currentUser = null;
     _token = null;

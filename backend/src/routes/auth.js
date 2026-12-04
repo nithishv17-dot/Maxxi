@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const { OAuth2Client } = require('google-auth-library');
 const { getDb } = require('../config/db');
 const { requireAuth, signAuthToken } = require('../middleware/auth');
 const { sanitizeUser, loadFullUserState } = require('../services/userState');
@@ -9,6 +10,27 @@ const router = express.Router();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const BCRYPT_ROUNDS = 10;
+
+let cachedOAuthClient = null;
+let googleVerifierOverride = null;
+
+function setGoogleVerifierForTests(fn) {
+  googleVerifierOverride = fn;
+}
+
+async function verifyGoogleIdToken(idToken, audience) {
+  if (googleVerifierOverride) {
+    return googleVerifierOverride(idToken, audience);
+  }
+  if (!cachedOAuthClient) {
+    cachedOAuthClient = new OAuth2Client(audience);
+  }
+  const ticket = await cachedOAuthClient.verifyIdToken({
+    idToken,
+    audience,
+  });
+  return ticket.getPayload();
+}
 
 function normalizeEmail(raw) {
   return typeof raw === 'string' ? raw.trim().toLowerCase() : '';
@@ -137,7 +159,7 @@ router.post('/login', async (req, res, next) => {
 /**
  * POST /api/auth/google
  * Body: { idToken }
- * Verifies Google OAuth ID token via Google's tokeninfo endpoint.
+ * Verifies Google OAuth ID token via google-auth-library OAuth2Client.
  */
 router.post('/google', async (req, res, next) => {
   try {
@@ -149,16 +171,26 @@ router.post('/google', async (req, res, next) => {
       });
     }
 
-    const tokenInfoUrl = `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`;
-    const googleRes = await fetch(tokenInfoUrl);
-    if (!googleRes.ok) {
+    const configuredClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
+    if (!configuredClientId) {
+      return res.status(500).json({
+        error: 'Google authentication is not configured on the server.',
+      });
+    }
+
+    let tokenInfo;
+    try {
+      tokenInfo = await verifyGoogleIdToken(idToken, configuredClientId);
+    } catch (verifyErr) {
+      const msg = String(verifyErr?.message || '');
+      if (msg.toLowerCase().includes('audience') || msg.toLowerCase().includes('recipient')) {
+        return res.status(401).json({ error: 'Google token audience mismatch.' });
+      }
       return res.status(401).json({ error: 'Invalid or expired Google sign-in token.' });
     }
 
-    const tokenInfo = await googleRes.json();
-    const configuredClientId = (process.env.GOOGLE_CLIENT_ID || '').trim();
-    if (configuredClientId && tokenInfo.aud !== configuredClientId) {
-      return res.status(401).json({ error: 'Google token audience mismatch.' });
+    if (!tokenInfo) {
+      return res.status(401).json({ error: 'Invalid or expired Google sign-in token.' });
     }
 
     const email = normalizeEmail(tokenInfo.email);
@@ -331,3 +363,4 @@ router.get('/me', requireAuth, async (req, res, next) => {
 });
 
 module.exports = router;
+module.exports.setGoogleVerifierForTests = setGoogleVerifierForTests;

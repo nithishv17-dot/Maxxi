@@ -628,5 +628,83 @@ void main() {
       expect(streakService.isCompletedToday, isFalse);
       expect(streakService.checkIns, isEmpty);
     });
+
+    testWidgets(
+        'Continue with Google triggers native picker flow without manual token dialog and surfaces cancellations',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+
+      ApiClient().setHttpClientForTests(MockClient((request) async {
+        if (request.url.path == '/api/auth/google') {
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['idToken'], 'native-google-id-token');
+          return http.Response(
+            jsonEncode({
+              'token': 'maxxi_jwt_google',
+              'user': {
+                'id': 'google_user_1',
+                'name': 'Jordan Maxxi',
+                'email': 'jordan@maxxi.fit',
+                'authProvider': 'google',
+              },
+              'state': {
+                'user': {
+                  'id': 'google_user_1',
+                  'name': 'Jordan Maxxi',
+                  'email': 'jordan@maxxi.fit',
+                },
+                'streak': {'streakCount': 3},
+                'workouts': [],
+                'weeklyCheckIns': [],
+                'exerciseSetsByCategory': {},
+              },
+            }),
+            200,
+          );
+        }
+        return http.Response('{}', 404);
+      }));
+
+      final streakService = StreakService();
+      await tester.runAsync(() => streakService.init());
+      final authService = AuthService();
+      await tester.runAsync(() => authService.init(streakService: streakService));
+
+      // 1. Cancellation surfaces readable error banner without manual token prompt
+      authService.setGoogleTokenFetcherForTests(() async => null);
+
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider.value(value: streakService),
+            ChangeNotifierProvider.value(value: authService),
+          ],
+          child: const MaterialApp(home: AuthGate()),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Google Sign-In (Dev Fallback)'), findsNothing);
+      expect(find.text('Google sign-in was cancelled.'), findsOneWidget);
+      expect(authService.isAuthenticated, isFalse);
+
+      // 2. Native picker returning an idToken authenticates against /api/auth/google
+      authService.setGoogleTokenFetcherForTests(
+        () async => 'native-google-id-token',
+      );
+      await tester.tap(find.text('Continue with Google'));
+      await tester.pump();
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 150)));
+      await tester.pumpAndSettle();
+
+      expect(authService.isAuthenticated, isTrue);
+      expect(authService.currentUser?.email, 'jordan@maxxi.fit');
+      expect(streakService.streakCount, 3);
+    });
   });
 }

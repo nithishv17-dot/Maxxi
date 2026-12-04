@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
@@ -600,72 +601,86 @@ Future<void> showForgotPasswordDialog(
   );
 }
 
-/// Handles "Continue with Google" CTA cleanly without static dead links or auth bypasses.
-Future<void> handleGoogleSignInAction(BuildContext context) async {
-  if (AppConstants.googleServerClientId.isEmpty) {
-    await showDialog<void>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+/// Triggers native Google Sign-In directly (`GoogleSignIn.instance.authenticate()`),
+/// sending `{ idToken }` to `/api/auth/google`. Only shows a manual ID token modal
+/// as a gated debug-mode fallback if native Sign-In is unavailable on the platform.
+Future<void> handleGoogleSignInAction(
+  BuildContext context, {
+  required ValueChanged<bool> onLoadingChanged,
+  required ValueChanged<String?> onError,
+}) async {
+  onError(null);
+
+  if (AppConstants.googleServerClientId.trim().isEmpty) {
+    onError(
+      'Google Sign-In is not configured (--dart-define=GOOGLE_CLIENT_ID missing).',
+    );
+    return;
+  }
+
+  final authService = context.read<AuthService>();
+  final streakService = context.read<StreakService>();
+
+  if (authService.supportsNativeGoogleSignIn) {
+    onLoadingChanged(true);
+    try {
+      await authService.signInWithGoogle(streakService: streakService);
+    } catch (e) {
+      if (context.mounted) {
+        onError(e.toString());
+      }
+    } finally {
+      if (context.mounted) {
+        onLoadingChanged(false);
+      }
+    }
+    return;
+  }
+
+  if (!kDebugMode) {
+    onError(
+      'Native Google Sign-In is unavailable on this platform. Please use email and password.',
+    );
+    return;
+  }
+
+  // Debug/dev-only fallback when running on a platform without native Google picker
+  final tokenCtrl = TextEditingController();
+  String? dialogError;
+  bool dialogLoading = false;
+
+  await showDialog<void>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setDialogState) => AlertDialog(
         backgroundColor: AuthPalette.container,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(18),
           side: const BorderSide(color: AuthPalette.outlineVariant),
         ),
         title: const Text(
-          'Google Sign-In Setup',
+          'Google Sign-In (Dev Fallback)',
           style: TextStyle(
             color: AuthPalette.onSurface,
             fontWeight: FontWeight.w700,
             fontSize: 17,
           ),
         ),
-        content: const Text(
-          'Google OAuth requires a configured Google Client ID (--dart-define=GOOGLE_CLIENT_ID and matching backend GOOGLE_CLIENT_ID) to verify your Google identity token. Please sign in or create an account with email and password.',
-          style: TextStyle(
-            color: AuthPalette.onSurfaceVariant,
-            fontSize: 13,
-            height: 1.45,
-          ),
-        ),
-        actions: [
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AuthPalette.brandOrange,
-              foregroundColor: AuthPalette.surface,
-            ),
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: const Text('Got it'),
-          ),
-        ],
-      ),
-    );
-    return;
-  }
-
-  final tokenCtrl = TextEditingController();
-  final authService = context.read<AuthService>();
-  final streakService = context.read<StreakService>();
-  String? errorMsg;
-  bool loading = false;
-
-  await showDialog<void>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setState) => AlertDialog(
-        backgroundColor: AuthPalette.container,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: AuthPalette.outlineVariant),
-        ),
-        title: const Text(
-          'Continue with Google',
-          style: TextStyle(color: AuthPalette.onSurface, fontWeight: FontWeight.w700),
-        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (errorMsg != null) ...[
-              AuthErrorBanner(message: errorMsg!),
+            const Text(
+              'Native Google Sign-In is unavailable here. Paste a test Google ID token for local verification.',
+              style: TextStyle(
+                color: AuthPalette.onSurfaceVariant,
+                fontSize: 12,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (dialogError != null) ...[
+              AuthErrorBanner(message: dialogError!),
               const SizedBox(height: 10),
             ],
             TextField(
@@ -685,7 +700,7 @@ Future<void> handleGoogleSignInAction(BuildContext context) async {
         ),
         actions: [
           TextButton(
-            onPressed: loading ? null : () => Navigator.of(ctx).pop(),
+            onPressed: dialogLoading ? null : () => Navigator.of(ctx).pop(),
             child: const Text('Cancel'),
           ),
           ElevatedButton(
@@ -693,12 +708,12 @@ Future<void> handleGoogleSignInAction(BuildContext context) async {
               backgroundColor: AuthPalette.brandOrange,
               foregroundColor: AuthPalette.surface,
             ),
-            onPressed: loading
+            onPressed: dialogLoading
                 ? null
                 : () async {
-                    setState(() {
-                      loading = true;
-                      errorMsg = null;
+                    setDialogState(() {
+                      dialogLoading = true;
+                      dialogError = null;
                     });
                     try {
                       await authService.signInWithGoogleToken(
@@ -707,9 +722,11 @@ Future<void> handleGoogleSignInAction(BuildContext context) async {
                       );
                       if (ctx.mounted) Navigator.of(ctx).pop();
                     } catch (e) {
-                      setState(() => errorMsg = e.toString());
+                      setDialogState(() => dialogError = e.toString());
                     } finally {
-                      if (ctx.mounted) setState(() => loading = false);
+                      if (ctx.mounted) {
+                        setDialogState(() => dialogLoading = false);
+                      }
                     }
                   },
             child: const Text('Verify'),

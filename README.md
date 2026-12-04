@@ -111,9 +111,10 @@ Maxxi/
 flutter pub get
 ```
 
-### 3. Run the App
+### 3. Run the App & Google Sign-In Configuration
+Pass your Web OAuth Client ID via `--dart-define` (must match `GOOGLE_CLIENT_ID` in `backend/.env` / Vercel env vars):
 ```bash
-flutter run
+flutter run --dart-define=GOOGLE_CLIENT_ID=57219954065-gp6oj91hc47p9ed2797r0clqjkf1fote.apps.googleusercontent.com
 ```
 
 ### 4. Adding the 4x2 Widget to Android Home Screen

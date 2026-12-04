@@ -365,3 +365,77 @@ test('Error handler sanitizes raw OpenSSL/MongoDB driver errors from client resp
   await new Promise((resolve) => tempServer.close(resolve));
   setDbForTests(mockDb);
 });
+
+test('POST /api/auth/google validates, verifies audience via OAuth2Client, and issues JWT', async () => {
+  const { setGoogleVerifierForTests } = require('../src/routes/auth');
+  const prevClientId = process.env.GOOGLE_CLIENT_ID;
+  process.env.GOOGLE_CLIENT_ID =
+    '57219954065-gp6oj91hc47p9ed2797r0clqjkf1fote.apps.googleusercontent.com';
+
+  try {
+    // 1. Missing idToken -> 400
+    const missingRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(missingRes.status, 400);
+    assert.match((await missingRes.json()).error, /required/i);
+
+    // 2. Malformed idToken rejected by official OAuth2Client.verifyIdToken -> 401
+    setGoogleVerifierForTests(null);
+    const malformedRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'not-a-valid-jwt' }),
+    });
+    assert.equal(malformedRes.status, 401);
+    assert.match((await malformedRes.json()).error, /invalid or expired/i);
+
+    // 3. Audience mismatch rejected -> 401
+    setGoogleVerifierForTests(async (_token, audience) => {
+      assert.equal(audience, process.env.GOOGLE_CLIENT_ID);
+      throw new Error('Wrong recipient, payload audience != requiredAudience');
+    });
+    const badAudRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'header.payload.sig' }),
+    });
+    assert.equal(badAudRes.status, 401);
+    assert.match((await badAudRes.json()).error, /audience mismatch/i);
+
+    // 4. Valid verified Google token issues JWT & creates google user
+    setGoogleVerifierForTests(async (token, audience) => {
+      assert.equal(token, 'valid.google.id.token');
+      assert.equal(audience, process.env.GOOGLE_CLIENT_ID);
+      return {
+        sub: 'google-sub-999',
+        email: 'google.athlete@maxxi.fit',
+        email_verified: true,
+        name: 'Jordan Maxxi',
+      };
+    });
+
+    const validRes = await fetch(`${baseUrl}/api/auth/google`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken: 'valid.google.id.token' }),
+    });
+    assert.equal(validRes.status, 200);
+    const validJson = await validRes.json();
+    assert.ok(validJson.token);
+    assert.equal(validJson.user.email, 'google.athlete@maxxi.fit');
+    assert.equal(validJson.user.name, 'Jordan Maxxi');
+    assert.equal(validJson.user.authProvider, 'google');
+
+    // Issued JWT authenticates subsequent state request
+    const stateRes = await fetch(`${baseUrl}/api/state`, {
+      headers: { Authorization: `Bearer ${validJson.token}` },
+    });
+    assert.equal(stateRes.status, 200);
+  } finally {
+    setGoogleVerifierForTests(null);
+    process.env.GOOGLE_CLIENT_ID = prevClientId;
+  }
+});

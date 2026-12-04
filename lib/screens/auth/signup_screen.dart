@@ -189,7 +189,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
                               GoogleContinueButton(
                                 onPressed: _isSubmitting
                                     ? null
-                                    : () => handleGoogleSignInAction(context),
+                                    : () => handleGoogleSignInAction(
+                                          context,
+                                          onLoadingChanged: (loading) =>
+                                              setState(() => _isSubmitting = loading),
+                                          onError: (msg) =>
+                                              setState(() => _errorMessage = msg),
+                                        ),
                               ),
                             ],
                           ),
