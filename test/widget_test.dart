@@ -21,6 +21,7 @@ import 'package:maxxi/screens/widgets/streak_flame_icon.dart';
 import 'package:maxxi/screens/widgets/streak_widget_preview.dart';
 import 'package:maxxi/screens/weekly_checkin_screen.dart';
 import 'package:maxxi/screens/home_screen.dart';
+import 'package:maxxi/screens/history_screen.dart';
 import 'package:maxxi/screens/muscle_exercises_screen.dart';
 import 'package:maxxi/screens/strength_graphs_screen.dart';
 
@@ -418,9 +419,10 @@ void main() {
   });
 
   group('Strength Graphs Screen Tests', () {
-    testWidgets('Renders Self Weight and all muscle group graph cards',
+    testWidgets('Renders clean empty state for fresh account with no logged data',
         (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues({});
+      await DatabaseService().setActiveUserId('fresh_empty_user');
       final streakService = StreakService();
       await tester.runAsync(() => streakService.init());
 
@@ -435,12 +437,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Strength Graphs'), findsOneWidget);
+      expect(find.text('0 Logged'), findsOneWidget);
       expect(find.text('Self Weight'), findsAtLeastNWidgets(1));
       expect(find.text('Chest'), findsOneWidget);
       expect(find.text('Flat press'), findsOneWidget);
       expect(find.text('Incline press'), findsOneWidget);
       expect(find.text('Lower chest'), findsOneWidget);
       expect(find.text('Chest flys'), findsOneWidget);
+      expect(find.text('0.0 kg'), findsAtLeastNWidgets(2));
+      expect(find.textContaining('No bodyweight check-ins recorded yet.'),
+          findsOneWidget);
+      expect(
+          find.textContaining('No chest sets logged yet.'), findsOneWidget);
       expect(find.text('Overview'), findsOneWidget);
       expect(find.text('Isolate line'), findsOneWidget);
 
@@ -451,11 +459,77 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Reset to all'), findsOneWidget);
     });
+
+    testWidgets(
+        'Tapping plotted point displays value with actual calendar date and year',
+        (WidgetTester tester) async {
+      const uid = 'user_with_date_points';
+      final setDateIso = DateTime(2026, 12, 4, 15, 0).toIso8601String();
+      SharedPreferences.setMockInitialValues({
+        AppConstants.keyActiveUserId: uid,
+        AppConstants.scopedUserKey('maxxi_logged_sets_chest_triceps', uid):
+            jsonEncode({
+          'flat-press': ['50', '57.5'],
+        }),
+        AppConstants.scopedUserKey(
+          'maxxi_logged_set_dates_chest_triceps',
+          uid,
+        ): jsonEncode({
+          'flat-press': setDateIso,
+        }),
+      });
+
+      await DatabaseService().setActiveUserId(uid);
+      final streakService = StreakService();
+      await tester.runAsync(() => streakService.init());
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: streakService,
+          child: const MaterialApp(
+            home: StrengthGraphsScreen(),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+
+      expect(find.text('57.5 kg'), findsOneWidget);
+
+      // Tap W2 point on the Chest chart container (second CustomPaint chart)
+      final chestChart = find.descendant(
+        of: find.byType(GestureDetector),
+        matching: find.byType(CustomPaint),
+      ).last;
+      await tester.ensureVisible(chestChart);
+      await tester.pumpAndSettle();
+
+      final box = tester.getRect(chestChart);
+      // padL = 32, padR = 12, padT = 16, padB = 24; W2 is i = 1 of 7, value 57.5 / maxY 100
+      final plotW = box.width - 32.0 - 12.0;
+      final plotH = box.height - 16.0 - 24.0;
+      final tapX = box.left + 32.0 + (1 / 7) * plotW;
+      final tapY = box.top + 16.0 + plotH - (57.5 / 100.0) * plotH;
+
+      await tester.tapAt(Offset(tapX, tapY));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Point value'), findsOneWidget);
+      expect(find.text('W2 (04 Dec 2026) • 57.5 kg'), findsOneWidget);
+    });
   });
 
   group('Maxxi Authentication & Cloud Sync Tests', () {
     tearDown(() {
       ApiClient().resetHttpClient();
+    });
+
+    test('Configured GOOGLE_CLIENT_ID matches Web OAuth Client ID', () {
+      expect(
+        AppConstants.googleServerClientId,
+        '57219954065-ntq2tpaj57jgqcqivedd09cjfaqnl6e1.apps.googleusercontent.com',
+      );
     });
 
     testWidgets('LoginScreen & SignUpScreen render Maxxi copy, validation, and password toggle',
@@ -705,6 +779,137 @@ void main() {
       expect(authService.isAuthenticated, isTrue);
       expect(authService.currentUser?.email, 'jordan@maxxi.fit');
       expect(streakService.streakCount, 3);
+    });
+
+    testWidgets(
+        'Switching accounts isolates local data and new user starts with empty History & Graphs',
+        (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final today = StreakService.formatDate(DateTime.now());
+
+      ApiClient().setHttpClientForTests(MockClient((request) async {
+        if (request.url.path == '/api/auth/login') {
+          return http.Response(
+            jsonEncode({
+              'token': 'jwt_user_a',
+              'user': {
+                'id': 'user_a_id',
+                'name': 'User A',
+                'email': 'a@maxxi.fit',
+              },
+              'state': {
+                'user': {'id': 'user_a_id', 'name': 'User A', 'email': 'a@maxxi.fit'},
+                'streak': {'streakCount': 4, 'lastCompletedDate': today},
+                'workouts': [
+                  {
+                    'category': 'chest_triceps',
+                    'date_string': today,
+                    'timestamp': DateTime.now().toIso8601String(),
+                  }
+                ],
+                'weeklyCheckIns': [
+                  {
+                    'date_string': today,
+                    'timestamp': DateTime.now().toIso8601String(),
+                    'weight_value': 78.0,
+                    'weight_unit': 'kg',
+                    'weight_source': 'manual',
+                    'body_photo_path': 'a_body.jpg',
+                    'streak_at_checkin': 4,
+                  }
+                ],
+                'exerciseSetsByCategory': {
+                  'chest_triceps': {
+                    'flat-press': ['80', '85']
+                  }
+                },
+              },
+            }),
+            200,
+          );
+        }
+        if (request.url.path == '/api/auth/signup') {
+          return http.Response(
+            jsonEncode({
+              'token': 'jwt_user_b',
+              'user': {
+                'id': 'user_b_id',
+                'name': 'User B',
+                'email': 'b@maxxi.fit',
+              },
+              'state': {
+                'user': {'id': 'user_b_id', 'name': 'User B', 'email': 'b@maxxi.fit'},
+                'streak': {'streakCount': 0, 'lastCompletedDate': null},
+                'workouts': [],
+                'weeklyCheckIns': [],
+                'exerciseSetsByCategory': {},
+              },
+            }),
+            201,
+          );
+        }
+        return http.Response('{}', 404);
+      }));
+
+      final streakService = StreakService();
+      await tester.runAsync(() => streakService.init());
+      final authService = AuthService();
+      await tester.runAsync(() => authService.init(streakService: streakService));
+
+      // Login as User A with populated workouts, check-ins, and sets
+      await tester.runAsync(() => authService.login(
+            email: 'a@maxxi.fit',
+            password: 'Password123!',
+            streakService: streakService,
+          ));
+      expect(streakService.streakCount, 4);
+      expect(streakService.checkIns.length, 1);
+
+      // Logout and sign up as brand new User B
+      await tester.runAsync(() => authService.logout(streakService: streakService));
+      await tester.runAsync(() => authService.signUp(
+            name: 'User B',
+            email: 'b@maxxi.fit',
+            password: 'Password123!',
+            streakService: streakService,
+          ));
+
+      expect(streakService.streakCount, 0);
+      expect(streakService.isCompletedToday, isFalse);
+      expect(streakService.checkIns, isEmpty);
+
+      // Verify HistoryScreen shows 0 workouts & empty prompt for User B
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: streakService,
+          child: const MaterialApp(home: HistoryScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('0'), findsAtLeastNWidgets(2));
+      await tester.scrollUntilVisible(
+        find.textContaining('No workouts recorded yet.'),
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(find.textContaining('No workouts recorded yet.'), findsOneWidget);
+
+      // Verify StrengthGraphsScreen shows empty state (0.0 kg) for User B
+      await tester.pumpWidget(
+        ChangeNotifierProvider.value(
+          value: streakService,
+          child: const MaterialApp(home: StrengthGraphsScreen()),
+        ),
+      );
+      await tester.pump();
+      await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
+      await tester.pumpAndSettle();
+      expect(find.text('0 Logged'), findsOneWidget);
+      expect(find.text('0.0 kg'), findsAtLeastNWidgets(2));
+      expect(find.text('85.0 kg'), findsNothing);
+      expect(find.text('78.0 kg'), findsNothing);
     });
   });
 }

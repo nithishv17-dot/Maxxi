@@ -30,10 +30,11 @@ class AppConstants {
   // Authentication & Cloud Sync keys
   static const String keyAuthToken = 'auth_jwt_token';
   static const String keyAuthUserJson = 'auth_user_profile_json';
+  static const String keyActiveUserId = 'auth_active_user_id';
   static const String googleServerClientId = String.fromEnvironment(
     'GOOGLE_CLIENT_ID',
     defaultValue:
-        '57219954065-gp6oj91hc47p9ed2797r0clqjkf1fote.apps.googleusercontent.com',
+        '57219954065-ntq2tpaj57jgqcqivedd09cjfaqnl6e1.apps.googleusercontent.com',
   );
   static const String apiBaseUrlEnv = String.fromEnvironment(
     'MAXXI_API_URL',
@@ -49,6 +50,14 @@ class AppConstants {
   static const int defaultCutoffHour = 22; // 10:00 PM
   static const int weeklyCheckInIntervalDays = 7;
   static const Duration recurringCheckInReminderCooldown = Duration(hours: 2);
+
+  /// Returns a cache key isolated to [userId] (or `'guest'` when unauthenticated).
+  static String scopedUserKey(String baseKey, String? userId) {
+    final uid = (userId != null && userId.trim().isNotEmpty)
+        ? userId.trim()
+        : 'guest';
+    return '${baseKey}_$uid';
+  }
 }
 
 enum WorkoutCategory {

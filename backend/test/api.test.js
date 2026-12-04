@@ -370,7 +370,7 @@ test('POST /api/auth/google validates, verifies audience via OAuth2Client, and i
   const { setGoogleVerifierForTests } = require('../src/routes/auth');
   const prevClientId = process.env.GOOGLE_CLIENT_ID;
   process.env.GOOGLE_CLIENT_ID =
-    '57219954065-gp6oj91hc47p9ed2797r0clqjkf1fote.apps.googleusercontent.com';
+    '57219954065-ntq2tpaj57jgqcqivedd09cjfaqnl6e1.apps.googleusercontent.com';
 
   try {
     // 1. Missing idToken -> 400
@@ -429,13 +429,73 @@ test('POST /api/auth/google validates, verifies audience via OAuth2Client, and i
     assert.equal(validJson.user.name, 'Jordan Maxxi');
     assert.equal(validJson.user.authProvider, 'google');
 
-    // Issued JWT authenticates subsequent state request
+    // Issued JWT authenticates subsequent state request & starts empty
     const stateRes = await fetch(`${baseUrl}/api/state`, {
       headers: { Authorization: `Bearer ${validJson.token}` },
     });
     assert.equal(stateRes.status, 200);
+    const googleState = await stateRes.json();
+    assert.equal(googleState.workouts.length, 0);
+    assert.equal(googleState.weeklyCheckIns.length, 0);
+    assert.deepEqual(googleState.exerciseSetsByCategory, {});
+    assert.equal(googleState.streak.streakCount, 0);
   } finally {
     setGoogleVerifierForTests(null);
     process.env.GOOGLE_CLIENT_ID = prevClientId;
   }
+});
+
+test('POST /api/auth/register creates clean empty state and ignores forged userId parameters', async () => {
+  const regRes = await fetch(`${baseUrl}/api/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Taylor Clean',
+      email: 'taylor@maxxi.fit',
+      password: 'Password789!',
+    }),
+  });
+  assert.equal(regRes.status, 201);
+  const regJson = await regRes.json();
+  assert.equal(regJson.state.workouts.length, 0);
+  assert.equal(regJson.state.weeklyCheckIns.length, 0);
+  assert.deepEqual(regJson.state.exerciseSetsByCategory, {});
+  assert.equal(regJson.state.streak.streakCount, 0);
+  assert.equal(regJson.state.streak.lastCompletedDate, null);
+
+  const victimUser = mockDb._store.users.find((u) => u.email === 'alex@maxxi.fit');
+  const forgedHeaders = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${regJson.token}`,
+  };
+
+  // Attempt to forge another userId in query & body
+  const getForged = await fetch(
+    `${baseUrl}/api/state?userId=${victimUser._id.toString()}`,
+    { headers: forgedHeaders }
+  );
+  assert.equal(getForged.status, 200);
+  const forgedState = await getForged.json();
+  assert.equal(forgedState.user.email, 'taylor@maxxi.fit');
+  assert.equal(forgedState.workouts.length, 0);
+
+  const writeForged = await fetch(`${baseUrl}/api/workouts`, {
+    method: 'POST',
+    headers: forgedHeaders,
+    body: JSON.stringify({
+      userId: victimUser._id.toString(),
+      category: 'legs_forearms',
+      dateString: '2026-12-04',
+      streakCount: 99,
+    }),
+  });
+  assert.equal(writeForged.status, 201);
+  const taylorWorkouts = mockDb._store.workouts.filter(
+    (w) => String(w.userId) === String(regJson.user.id)
+  );
+  const alexWorkoutsOnDec4 = mockDb._store.workouts.filter(
+    (w) => String(w.userId) === String(victimUser._id) && w.dateString === '2026-12-04'
+  );
+  assert.equal(taylorWorkouts.length, 1);
+  assert.equal(alexWorkoutsOnDec4.length, 0);
 });

@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
+import '../services/database_service.dart';
 import '../services/streak_service.dart';
 
 class GraphSeries {
@@ -11,25 +13,19 @@ class GraphSeries {
   final String name;
   final Color color;
   final List<double> data;
+  final List<DateTime?> dates;
 
   const GraphSeries({
     required this.id,
     required this.name,
     required this.color,
     required this.data,
+    this.dates = const [],
   });
 
-  GraphSeries copyWithLastValue(double value) {
-    final updated = List<double>.from(data);
-    if (updated.isNotEmpty) {
-      updated[updated.length - 1] = value;
-    }
-    return GraphSeries(
-      id: id,
-      name: name,
-      color: color,
-      data: updated,
-    );
+  DateTime? dateAt(int index) {
+    if (index < 0 || index >= dates.length) return null;
+    return dates[index];
   }
 }
 
@@ -57,14 +53,24 @@ class MuscleGraphConfig {
 
 class _SelectedPoint {
   final String seriesId;
-  final String week;
+  final String weekLabel;
+  final DateTime? date;
   final double value;
 
   const _SelectedPoint({
     required this.seriesId,
-    required this.week,
+    required this.weekLabel,
+    required this.date,
     required this.value,
   });
+
+  String formattedReadout(DateFormat dateFormat) {
+    final valStr = '${value.toStringAsFixed(1)} kg';
+    if (date != null) {
+      return '$weekLabel (${dateFormat.format(date!)}) • $valStr';
+    }
+    return '$weekLabel • $valStr';
+  }
 }
 
 class StrengthGraphsScreen extends StatefulWidget {
@@ -93,12 +99,25 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
   static const Color _brandPurple = Color(0xFFA855F7);
   static const Color _brandCyan = Color(0xFF06B6D4);
 
-  static const List<String> _weeks = ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8'];
+  static const List<String> _weeks = [
+    'W1',
+    'W2',
+    'W3',
+    'W4',
+    'W5',
+    'W6',
+    'W7',
+    'W8',
+  ];
+  static final DateFormat _pointDateFormat = DateFormat('dd MMM yyyy');
 
   final Set<String> _expandedKeys = {'self-weight', 'chest'};
   final Map<String, String?> _isolatedSeriesByCard = {};
   final Map<String, _SelectedPoint?> _selectedPointByCard = {};
-  Map<String, double> _liveExerciseLatestWeights = {};
+  Map<String, List<double>> _liveExerciseSeriesWeights = {};
+  Map<String, List<DateTime?>> _liveExerciseSeriesDates = {};
+  String? _loadedUserScope;
+  String? _loadedStateSignature;
 
   @override
   void initState() {
@@ -109,9 +128,41 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
   Future<void> _loadLiveLoggedWeights() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final merged = <String, double>{};
+      final db = DatabaseService();
+      final userScope = db.activeUserId;
+      final workouts = await db.getAllWorkouts(limit: 50);
+
+      final latestWorkoutDateByCategory = <String, DateTime>{};
+      for (final w in workouts) {
+        latestWorkoutDateByCategory.putIfAbsent(w.category.id, () => w.timestamp);
+      }
+
+      final loadedWeights = <String, List<double>>{};
+      final loadedDates = <String, List<DateTime?>>{};
+
       for (final category in WorkoutCategory.values) {
-        final raw = prefs.getString('maxxi_logged_sets_${category.id}');
+        final scopedSetsKey = AppConstants.scopedUserKey(
+          'maxxi_logged_sets_${category.id}',
+          userScope,
+        );
+        final scopedDatesKey = AppConstants.scopedUserKey(
+          'maxxi_logged_set_dates_${category.id}',
+          userScope,
+        );
+
+        final rawDates = prefs.getString(scopedDatesKey);
+        final perExerciseDate = <String, DateTime>{};
+        if (rawDates != null && rawDates.isNotEmpty) {
+          final decodedDates = jsonDecode(rawDates) as Map<String, dynamic>;
+          decodedDates.forEach((exId, value) {
+            final parsed = DateTime.tryParse(value.toString());
+            if (parsed != null) {
+              perExerciseDate[exId] = parsed;
+            }
+          });
+        }
+
+        final raw = prefs.getString(scopedSetsKey);
         if (raw != null && raw.isNotEmpty) {
           final decoded = jsonDecode(raw) as Map<String, dynamic>;
           decoded.forEach((exId, value) {
@@ -121,34 +172,129 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                   .whereType<double>()
                   .toList();
               if (nums.isNotEmpty) {
-                merged[exId] = nums.reduce(math.max);
+                final sliced =
+                    nums.length > 8 ? nums.sublist(nums.length - 8) : nums;
+                final fallbackDate = perExerciseDate[exId] ??
+                    latestWorkoutDateByCategory[category.id];
+                loadedWeights[exId] = sliced;
+                loadedDates[exId] =
+                    List<DateTime?>.filled(sliced.length, fallbackDate);
               }
             }
           });
         }
       }
+
       if (mounted) {
-        setState(() => _liveExerciseLatestWeights = merged);
+        setState(() {
+          _loadedUserScope = userScope;
+          _liveExerciseSeriesWeights = loadedWeights;
+          _liveExerciseSeriesDates = loadedDates;
+        });
       }
     } catch (_) {}
   }
 
-  List<MuscleGraphConfig> _buildConfigs(StreakService streakService) {
-    final latestWeightKg = streakService.latestCheckIn?.weightInKg;
+  double _computeMaxY(List<GraphSeries> seriesList, {double defaultMax = 100}) {
+    double highest = 0;
+    for (final s in seriesList) {
+      for (final val in s.data) {
+        if (val > highest) highest = val;
+      }
+    }
+    if (highest <= 0) return defaultMax;
+    final padded = (highest * 1.25).ceilToDouble();
+    final rounded = ((padded / 10).ceil() * 10).toDouble();
+    return math.max(defaultMax, rounded);
+  }
 
-    List<GraphSeries> withLive(List<GraphSeries> base) {
-      return base.map((s) {
-        final liveVal = _liveExerciseLatestWeights[s.id];
-        return liveVal != null ? s.copyWithLastValue(liveVal) : s;
-      }).toList();
+  List<MuscleGraphConfig> _buildConfigs(StreakService streakService) {
+    // Chronological bodyweight entries from the signed-in user's real check-ins only
+    final allCheckIns = streakService.checkIns.reversed.toList();
+    final recentCheckIns = allCheckIns.length > 8
+        ? allCheckIns.sublist(allCheckIns.length - 8)
+        : allCheckIns;
+    final selfWeightPoints =
+        recentCheckIns.map((c) => c.weightInKg).toList();
+    final selfWeightDates =
+        recentCheckIns.map<DateTime?>((c) => c.timestamp).toList();
+
+    List<GraphSeries> buildSeries(
+      List<({String id, String name, Color color})> defs,
+    ) {
+      return defs
+          .map(
+            (d) => GraphSeries(
+              id: d.id,
+              name: d.name,
+              color: d.color,
+              data: List<double>.unmodifiable(
+                _liveExerciseSeriesWeights[d.id] ?? const [],
+              ),
+              dates: List<DateTime?>.unmodifiable(
+                _liveExerciseSeriesDates[d.id] ?? const [],
+              ),
+            ),
+          )
+          .toList();
     }
 
     final selfWeightSeries = GraphSeries(
       id: 'bodyweight',
       name: 'Self Weight',
       color: _brandEmerald,
-      data: [75.4, 74.8, 74.2, 73.9, 73.5, 73.1, 72.8, latestWeightKg ?? 72.4],
+      data: selfWeightPoints,
+      dates: selfWeightDates,
     );
+
+    final chestSeries = buildSeries(const [
+      (id: 'flat-press', name: 'Flat press', color: _brandEmerald),
+      (id: 'incline-press', name: 'Incline press', color: _brandBlue),
+      (id: 'lower-chest', name: 'Lower chest', color: _brandOrange),
+      (id: 'chest-flys', name: 'Chest flys', color: _brandCrimson),
+    ]);
+
+    final tricepSeries = buildSeries(const [
+      (id: 'pushdowns', name: 'Pushdowns', color: _brandBlue),
+      (id: 'kickbacks', name: 'Kickbacks', color: _brandEmerald),
+      (id: 'overhead-extension', name: 'Overhead extension', color: _brandOrange),
+      (id: 'tricep-dips', name: 'Dips', color: _brandCrimson),
+    ]);
+
+    final backSeries = buildSeries(const [
+      (id: 'deadlift', name: 'Deadlift', color: _brandCrimson),
+      (id: 'rowing', name: 'Rowing', color: _brandEmerald),
+      (id: 'lat-pulldown', name: 'Lat pulldown', color: _brandBlue),
+      (id: 'single-arm-db-row', name: 'Single-arm DB row', color: _brandOrange),
+    ]);
+
+    final bicepSeries = buildSeries(const [
+      (id: 'bicep-curls', name: 'Bicep curls', color: _brandBlue),
+      (id: 'hammer-curls', name: 'Hammer curls', color: _brandEmerald),
+      (id: 'concentration-curls', name: 'Concentration curls', color: _brandOrange),
+    ]);
+
+    final shoulderSeries = buildSeries(const [
+      (id: 'shoulder-press', name: 'Shoulder press', color: _brandBlue),
+      (id: 'lateral-raises', name: 'Lateral raises', color: _brandEmerald),
+      (id: 'rear-flys', name: 'Rear flys', color: _brandPurple),
+      (id: 'upright-row', name: 'Upright row', color: _brandCyan),
+      (id: 'face-pulls', name: 'Face pulls', color: _brandCrimson),
+      (id: 'shoulder-dips', name: 'Dips', color: _brandOrange),
+    ]);
+
+    final legSeries = buildSeries(const [
+      (id: 'weighted-squats', name: 'Weighted squats', color: _brandBlue),
+      (id: 'leg-press-wide', name: 'Leg press (wide)', color: _brandOrange),
+      (id: 'leg-press-narrow', name: 'Leg press (narrow)', color: _brandEmerald),
+      (id: 'leg-press-high', name: 'Leg press (high)', color: _brandPurple),
+      (id: 'calf-raises', name: 'Calf raises', color: _brandCyan),
+    ]);
+
+    final forearmSeries = buildSeries(const [
+      (id: 'palm-down-wrist-curls', name: 'Palm-down wrist curls', color: _brandEmerald),
+      (id: 'reverse-curls', name: 'Reverse curls', color: _brandBlue),
+    ]);
 
     return [
       MuscleGraphConfig(
@@ -158,7 +304,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         unit: 'Bodyweight (kg)',
         icon: Icons.monitor_weight_rounded,
         accentColor: _brandEmerald,
-        maxY: math.max(100, ((latestWeightKg ?? 75) * 1.2).ceilToDouble()),
+        maxY: _computeMaxY([selfWeightSeries], defaultMax: 100),
         series: [selfWeightSeries],
       ),
       MuscleGraphConfig(
@@ -168,33 +314,8 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         unit: 'Weight (kg)',
         icon: Icons.fitness_center_rounded,
         accentColor: _brandOrange,
-        maxY: 100,
-        series: withLive(const [
-          GraphSeries(
-            id: 'flat-press',
-            name: 'Flat press',
-            color: _brandEmerald,
-            data: [55, 57.5, 60, 65, 67.5, 72.5, 77.5, 85],
-          ),
-          GraphSeries(
-            id: 'incline-press',
-            name: 'Incline press',
-            color: _brandBlue,
-            data: [45, 50, 52.5, 57.5, 55, 62.5, 67.5, 72.5],
-          ),
-          GraphSeries(
-            id: 'lower-chest',
-            name: 'Lower chest',
-            color: _brandOrange,
-            data: [40, 42.5, 45, 47.5, 50, 52.5, 55, 60],
-          ),
-          GraphSeries(
-            id: 'chest-flys',
-            name: 'Chest flys',
-            color: _brandCrimson,
-            data: [20, 22.5, 22.5, 25, 27.5, 30, 32.5, 35],
-          ),
-        ]),
+        maxY: _computeMaxY(chestSeries, defaultMax: 100),
+        series: chestSeries,
       ),
       MuscleGraphConfig(
         key: 'triceps',
@@ -203,33 +324,8 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         unit: 'Weight (kg)',
         icon: Icons.bolt_rounded,
         accentColor: _brandOrange,
-        maxY: 80,
-        series: withLive(const [
-          GraphSeries(
-            id: 'pushdowns',
-            name: 'Pushdowns',
-            color: _brandBlue,
-            data: [22.5, 25, 27.5, 27.5, 30, 32.5, 35, 37.5],
-          ),
-          GraphSeries(
-            id: 'kickbacks',
-            name: 'Kickbacks',
-            color: _brandEmerald,
-            data: [10, 10, 12, 12, 14, 14, 15, 16],
-          ),
-          GraphSeries(
-            id: 'overhead-extension',
-            name: 'Overhead extension',
-            color: _brandOrange,
-            data: [20, 22.5, 25, 25, 27.5, 30, 32.5, 35],
-          ),
-          GraphSeries(
-            id: 'tricep-dips',
-            name: 'Dips',
-            color: _brandCrimson,
-            data: [45, 47.5, 50, 52.5, 55, 57.5, 60, 65],
-          ),
-        ]),
+        maxY: _computeMaxY(tricepSeries, defaultMax: 80),
+        series: tricepSeries,
       ),
       MuscleGraphConfig(
         key: 'back',
@@ -238,33 +334,8 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         unit: 'Weight (kg)',
         icon: Icons.accessibility_new_rounded,
         accentColor: _brandBlue,
-        maxY: 160,
-        series: withLive(const [
-          GraphSeries(
-            id: 'deadlift',
-            name: 'Deadlift',
-            color: _brandCrimson,
-            data: [95, 100, 105, 110, 115, 120, 127.5, 135],
-          ),
-          GraphSeries(
-            id: 'rowing',
-            name: 'Rowing',
-            color: _brandEmerald,
-            data: [60, 65, 67.5, 70, 75, 80, 82.5, 87.5],
-          ),
-          GraphSeries(
-            id: 'lat-pulldown',
-            name: 'Lat pulldown',
-            color: _brandBlue,
-            data: [50, 55, 55, 60, 65, 67.5, 70, 75],
-          ),
-          GraphSeries(
-            id: 'single-arm-db-row',
-            name: 'Single-arm DB row',
-            color: _brandOrange,
-            data: [22, 24, 26, 28, 30, 32, 34, 36],
-          ),
-        ]),
+        maxY: _computeMaxY(backSeries, defaultMax: 160),
+        series: backSeries,
       ),
       MuscleGraphConfig(
         key: 'biceps',
@@ -273,74 +344,19 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         unit: 'Weight (kg)',
         icon: Icons.bolt_rounded,
         accentColor: _brandBlue,
-        maxY: 60,
-        series: withLive(const [
-          GraphSeries(
-            id: 'bicep-curls',
-            name: 'Bicep curls',
-            color: _brandBlue,
-            data: [20, 22.5, 25, 25, 27.5, 30, 32.5, 35],
-          ),
-          GraphSeries(
-            id: 'hammer-curls',
-            name: 'Hammer curls',
-            color: _brandEmerald,
-            data: [14, 14, 16, 16, 18, 18, 20, 22],
-          ),
-          GraphSeries(
-            id: 'concentration-curls',
-            name: 'Concentration curls',
-            color: _brandOrange,
-            data: [10, 12, 12, 14, 14, 15, 16, 17.5],
-          ),
-        ]),
+        maxY: _computeMaxY(bicepSeries, defaultMax: 60),
+        series: bicepSeries,
       ),
       MuscleGraphConfig(
         key: 'shoulders',
         title: 'Shoulders',
-        subtitle: 'Shoulder press • Lateral raises • Rear flys • Upright row • Face pulls • Dips',
+        subtitle:
+            'Shoulder press • Lateral raises • Rear flys • Upright row • Face pulls • Dips',
         unit: 'Weight (kg)',
         icon: Icons.bolt_rounded,
         accentColor: _brandCrimson,
-        maxY: 80,
-        series: withLive(const [
-          GraphSeries(
-            id: 'shoulder-press',
-            name: 'Shoulder press',
-            color: _brandBlue,
-            data: [32, 34, 36, 36, 40, 42, 44, 48],
-          ),
-          GraphSeries(
-            id: 'lateral-raises',
-            name: 'Lateral raises',
-            color: _brandEmerald,
-            data: [10, 10, 12, 12, 14, 14, 16, 18],
-          ),
-          GraphSeries(
-            id: 'rear-flys',
-            name: 'Rear flys',
-            color: _brandPurple,
-            data: [10, 12, 12, 14, 14, 16, 16, 18],
-          ),
-          GraphSeries(
-            id: 'upright-row',
-            name: 'Upright row',
-            color: _brandCyan,
-            data: [25, 27.5, 27.5, 30, 32.5, 35, 37.5, 40],
-          ),
-          GraphSeries(
-            id: 'face-pulls',
-            name: 'Face pulls',
-            color: _brandCrimson,
-            data: [22.5, 25, 25, 27.5, 30, 32.5, 35, 37.5],
-          ),
-          GraphSeries(
-            id: 'shoulder-dips',
-            name: 'Dips',
-            color: _brandOrange,
-            data: [45, 47.5, 50, 52.5, 55, 57.5, 60, 62.5],
-          ),
-        ]),
+        maxY: _computeMaxY(shoulderSeries, defaultMax: 80),
+        series: shoulderSeries,
       ),
       MuscleGraphConfig(
         key: 'legs',
@@ -349,39 +365,8 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         unit: 'Weight (kg)',
         icon: Icons.directions_walk_rounded,
         accentColor: _brandEmerald,
-        maxY: 200,
-        series: withLive(const [
-          GraphSeries(
-            id: 'weighted-squats',
-            name: 'Weighted squats',
-            color: _brandBlue,
-            data: [85, 90, 95, 100, 105, 110, 115, 125],
-          ),
-          GraphSeries(
-            id: 'leg-press-wide',
-            name: 'Leg press (wide)',
-            color: _brandOrange,
-            data: [120, 130, 135, 140, 150, 155, 160, 175],
-          ),
-          GraphSeries(
-            id: 'leg-press-narrow',
-            name: 'Leg press (narrow)',
-            color: _brandEmerald,
-            data: [110, 115, 120, 125, 135, 140, 150, 160],
-          ),
-          GraphSeries(
-            id: 'leg-press-high',
-            name: 'Leg press (high)',
-            color: _brandPurple,
-            data: [115, 125, 130, 135, 145, 150, 155, 165],
-          ),
-          GraphSeries(
-            id: 'calf-raises',
-            name: 'Calf raises',
-            color: _brandCyan,
-            data: [50, 55, 60, 65, 70, 75, 80, 90],
-          ),
-        ]),
+        maxY: _computeMaxY(legSeries, defaultMax: 200),
+        series: legSeries,
       ),
       MuscleGraphConfig(
         key: 'forearms',
@@ -390,21 +375,8 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         unit: 'Weight (kg)',
         icon: Icons.pan_tool_rounded,
         accentColor: _brandEmerald,
-        maxY: 50,
-        series: withLive(const [
-          GraphSeries(
-            id: 'palm-down-wrist-curls',
-            name: 'Palm-down wrist curls',
-            color: _brandEmerald,
-            data: [12, 12, 14, 15, 16, 17.5, 18, 20],
-          ),
-          GraphSeries(
-            id: 'reverse-curls',
-            name: 'Reverse curls',
-            color: _brandBlue,
-            data: [15, 17.5, 17.5, 20, 22.5, 22.5, 25, 27.5],
-          ),
-        ]),
+        maxY: _computeMaxY(forearmSeries, defaultMax: 50),
+        series: forearmSeries,
       ),
     ];
   }
@@ -412,7 +384,25 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
   @override
   Widget build(BuildContext context) {
     final streakService = context.watch<StreakService>();
+    final currentUserScope = DatabaseService().activeUserId;
+    final signature =
+        '$currentUserScope|${streakService.streakCount}|${streakService.isCompletedToday}|${streakService.checkIns.length}';
+
+    if (_loadedUserScope != currentUserScope ||
+        _loadedStateSignature != signature) {
+      _loadedStateSignature = signature;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _loadLiveLoggedWeights();
+        }
+      });
+    }
+
     final configs = _buildConfigs(streakService);
+    final totalLoggedSeries = configs
+        .expand((c) => c.series)
+        .where((s) => s.data.isNotEmpty)
+        .length;
 
     return Scaffold(
       backgroundColor: _bgSurface,
@@ -455,7 +445,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                           ),
                         ),
                         Text(
-                          'Expand a muscle • Tap a line to isolate',
+                          'Expand a muscle • Tap a point to inspect',
                           style: TextStyle(
                             color: _onSurfaceVariant,
                             fontSize: 12,
@@ -473,13 +463,15 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(color: _outlineVariant),
                   ),
-                  child: const Text(
-                    '8 Wks',
+                  child: Text(
+                    totalLoggedSeries > 0 ? '8 Wks' : '0 Logged',
                     style: TextStyle(
-                      color: _brandEmerald,
+                      color: totalLoggedSeries > 0
+                          ? _brandEmerald
+                          : _onSurfaceVariant,
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
-                      fontFeatures: [FontFeature.tabularFigures()],
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),
                 ),
@@ -521,13 +513,19 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         ? config.series.where((s) => s.id == selectedSeriesId).firstOrNull
         : null;
 
-    final peakVal = activeSeries != null
-        ? activeSeries.data.reduce(math.max)
-        : config.series
-            .expand((s) => s.data)
-            .fold<double>(0, (prev, val) => math.max(prev, val));
+    final visibleSeries =
+        activeSeries != null ? [activeSeries] : config.series;
+    final visiblePoints = visibleSeries.expand((s) => s.data).toList();
+    final hasChartData = visiblePoints.isNotEmpty;
 
-    final latestSingleVal = isSingle ? config.series.first.data.last : 0.0;
+    final peakVal = visiblePoints.isNotEmpty
+        ? visiblePoints.reduce(math.max)
+        : 0.0;
+
+    final latestSingleVal =
+        isSingle && config.series.first.data.isNotEmpty
+            ? config.series.first.data.last
+            : 0.0;
 
     final headerLabel =
         activeSeries != null ? '${activeSeries.name} (kg)' : config.unit;
@@ -544,17 +542,21 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         : (activeSeries != null ? 'Isolated' : 'All lines');
 
     final pointMatchesActive = selectedPoint != null &&
+        hasChartData &&
         (isSingle || selectedPoint.seriesId == selectedSeriesId);
     final pointReadout = pointMatchesActive
-        ? '${selectedPoint.week} • ${selectedPoint.value.toStringAsFixed(1)} kg'
+        ? selectedPoint.formattedReadout(_pointDateFormat)
         : (isSingle
-            ? '${latestSingleVal.toStringAsFixed(1)} kg'
+            ? (hasChartData ? '${latestSingleVal.toStringAsFixed(1)} kg' : '0.0 kg')
             : '${peakVal.toStringAsFixed(1)} kg');
     final metricLabel = pointMatchesActive
         ? 'Point value'
         : (isSingle ? 'Latest weight' : 'Peak weight');
 
     final isOverview = selectedSeriesId == null;
+    final emptyMessage = config.key == 'self-weight'
+        ? 'No bodyweight check-ins recorded yet.\nComplete a weekly check-in to plot your weight.'
+        : 'No ${config.title.toLowerCase()} sets logged yet.\nLog workouts from the Streak tab to track gains.';
 
     return Container(
       decoration: BoxDecoration(
@@ -742,7 +744,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
 
                   const SizedBox(height: 8),
 
-                  // Interactive Line Chart Container
+                  // Interactive Line Chart Container (or Clean Empty State)
                   Container(
                     height: 184,
                     width: double.infinity,
@@ -752,36 +754,63 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: _outlineVariant),
                     ),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        return GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTapDown: (details) {
-                            _handleChartTap(
-                              details.localPosition,
-                              Size(
-                                constraints.maxWidth,
-                                constraints.maxHeight,
+                    child: hasChartData
+                        ? LayoutBuilder(
+                            builder: (context, constraints) {
+                              return GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTapDown: (details) {
+                                  _handleChartTap(
+                                    details.localPosition,
+                                    Size(
+                                      constraints.maxWidth,
+                                      constraints.maxHeight,
+                                    ),
+                                    config,
+                                  );
+                                },
+                                child: CustomPaint(
+                                  size: Size(
+                                    constraints.maxWidth,
+                                    constraints.maxHeight,
+                                  ),
+                                  painter: _SmoothChartPainter(
+                                    seriesList: config.series,
+                                    weeks: _weeks,
+                                    dateFormat: _pointDateFormat,
+                                    maxY: config.maxY,
+                                    selectedSeriesId: selectedSeriesId,
+                                    selectedPoint: selectedPoint,
+                                  ),
+                                ),
+                              );
+                            },
+                          )
+                        : Center(
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 16),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  const Icon(
+                                    Icons.insert_chart_outlined_rounded,
+                                    color: _mutedOutline,
+                                    size: 28,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Text(
+                                    emptyMessage,
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(
+                                      color: _onSurfaceVariant,
+                                      fontSize: 12,
+                                      height: 1.4,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              config,
-                            );
-                          },
-                          child: CustomPaint(
-                            size: Size(
-                              constraints.maxWidth,
-                              constraints.maxHeight,
-                            ),
-                            painter: _SmoothChartPainter(
-                              seriesList: config.series,
-                              weeks: _weeks,
-                              maxY: config.maxY,
-                              selectedSeriesId: selectedSeriesId,
-                              selectedPoint: selectedPoint,
                             ),
                           ),
-                        );
-                      },
-                    ),
                   ),
 
                   const SizedBox(height: 10),
@@ -820,6 +849,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                           ),
                         ),
                         Expanded(
+                          flex: pointMatchesActive ? 2 : 1,
                           child: Column(
                             children: [
                               Text(
@@ -832,9 +862,12 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                               const SizedBox(height: 2),
                               Text(
                                 pointReadout,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
                                 style: const TextStyle(
                                   color: _onSurface,
-                                  fontSize: 13,
+                                  fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   fontFeatures: [FontFeature.tabularFigures()],
                                 ),
@@ -981,24 +1014,29 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
     final plotW = math.max(1.0, chartSize.width - padL - padR);
     final plotH = math.max(1.0, chartSize.height - padT - padB);
 
+    final activeSeriesId = _isolatedSeriesByCard[config.key];
     String? closestSeriesId;
-    int closestWeekIdx = 0;
+    int closestIdx = 0;
     double minDist = double.infinity;
 
     for (final s in config.series) {
-      for (int i = 0; i < s.data.length; i++) {
+      if (s.data.isEmpty) continue;
+      if (activeSeriesId != null && s.id != activeSeriesId) continue;
+
+      final len = math.min(s.data.length, _weeks.length);
+      for (int i = 0; i < len; i++) {
         final x = padL + (i / (_weeks.length - 1)) * plotW;
         final y = padT + plotH - (s.data[i] / config.maxY) * plotH;
         final dist = (Offset(x, y) - tapPos).distance;
         if (dist < minDist) {
           minDist = dist;
           closestSeriesId = s.id;
-          closestWeekIdx = i;
+          closestIdx = i;
         }
       }
     }
 
-    if (closestSeriesId != null && minDist <= 32.0) {
+    if (closestSeriesId != null && minDist <= 36.0) {
       final chosen =
           config.series.firstWhere((s) => s.id == closestSeriesId);
       setState(() {
@@ -1007,8 +1045,9 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         }
         _selectedPointByCard[config.key] = _SelectedPoint(
           seriesId: chosen.id,
-          week: _weeks[closestWeekIdx],
-          value: chosen.data[closestWeekIdx],
+          weekLabel: _weeks[closestIdx],
+          date: chosen.dateAt(closestIdx),
+          value: chosen.data[closestIdx],
         );
       });
     }
@@ -1018,6 +1057,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
 class _SmoothChartPainter extends CustomPainter {
   final List<GraphSeries> seriesList;
   final List<String> weeks;
+  final DateFormat dateFormat;
   final double maxY;
   final String? selectedSeriesId;
   final _SelectedPoint? selectedPoint;
@@ -1025,6 +1065,7 @@ class _SmoothChartPainter extends CustomPainter {
   const _SmoothChartPainter({
     required this.seriesList,
     required this.weeks,
+    required this.dateFormat,
     required this.maxY,
     required this.selectedSeriesId,
     required this.selectedPoint,
@@ -1068,7 +1109,7 @@ class _SmoothChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(padL - tp.width - 6, y - tp.height / 2));
     }
 
-    // X-axis week labels
+    // X-axis W1–W8 labels
     for (int i = 0; i < weeks.length; i++) {
       final x = padL + (i / (weeks.length - 1)) * plotW;
       final tp = TextPainter(
@@ -1084,35 +1125,37 @@ class _SmoothChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(x - tp.width / 2, size.height - tp.height - 2));
     }
 
-    // Draw smooth cubic curves & data dots
+    // Draw smooth cubic curves & data dots for series that have recorded points
     for (final s in seriesList) {
+      if (s.data.isEmpty) continue;
       final isSelected = selectedSeriesId == s.id;
       final isDimmed = selectedSeriesId != null && !isSelected;
       final alpha = isDimmed ? 0.14 : 1.0;
 
       final pts = <Offset>[];
-      for (int i = 0; i < s.data.length; i++) {
+      final count = math.min(s.data.length, weeks.length);
+      for (int i = 0; i < count; i++) {
         final x = padL + (i / (weeks.length - 1)) * plotW;
         final y = padT + plotH - (s.data[i] / maxY) * plotH;
         pts.add(Offset(x, y));
       }
 
-      if (pts.isEmpty) continue;
+      if (pts.length > 1) {
+        final path = Path()..moveTo(pts.first.dx, pts.first.dy);
+        for (int i = 0; i < pts.length - 1; i++) {
+          final p0 = pts[i];
+          final p1 = pts[i + 1];
+          final cx = (p0.dx + p1.dx) / 2;
+          path.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
+        }
 
-      final path = Path()..moveTo(pts.first.dx, pts.first.dy);
-      for (int i = 0; i < pts.length - 1; i++) {
-        final p0 = pts[i];
-        final p1 = pts[i + 1];
-        final cx = (p0.dx + p1.dx) / 2;
-        path.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
+        final linePaint = Paint()
+          ..color = s.color.withValues(alpha: alpha)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = isSelected ? 3.0 : 2.0
+          ..strokeCap = StrokeCap.round;
+        canvas.drawPath(path, linePaint);
       }
-
-      final linePaint = Paint()
-        ..color = s.color.withValues(alpha: alpha)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = isSelected ? 3.0 : 2.0
-        ..strokeCap = StrokeCap.round;
-      canvas.drawPath(path, linePaint);
 
       final dotFill = Paint()
         ..color = s.color.withValues(alpha: alpha)
@@ -1124,17 +1167,22 @@ class _SmoothChartPainter extends CustomPainter {
 
       for (int i = 0; i < pts.length; i++) {
         final pt = pts[i];
-        final r = isSelected ? 4.0 : 2.8;
+        final isPointTarget = selectedPoint != null &&
+            selectedPoint!.seriesId == s.id &&
+            selectedPoint!.weekLabel == weeks[i];
+        final r = isPointTarget ? 4.8 : (isSelected ? 4.0 : 3.0);
         canvas.drawCircle(pt, r, dotFill);
         canvas.drawCircle(pt, r, dotStroke);
 
-        final isPointTarget = selectedPoint != null &&
-            selectedPoint!.seriesId == s.id &&
-            selectedPoint!.week == weeks[i];
-        if (isSelected && (i == pts.length - 1 || isPointTarget)) {
+        if (isPointTarget || (isSelected && i == pts.length - 1 && selectedPoint == null)) {
+          final ptDate = s.dateAt(i);
+          final tooltipText = ptDate != null
+              ? '${s.data[i].toStringAsFixed(1)} kg • ${dateFormat.format(ptDate)}'
+              : '${s.data[i].toStringAsFixed(1)} kg';
+
           final labelTp = TextPainter(
             text: TextSpan(
-              text: s.data[i].toStringAsFixed(1),
+              text: tooltipText,
               style: const TextStyle(
                 color: _StrengthGraphsScreenState._onSurface,
                 fontSize: 9,
@@ -1144,10 +1192,28 @@ class _SmoothChartPainter extends CustomPainter {
             ),
             textDirection: TextDirection.ltr,
           )..layout();
-          labelTp.paint(
-            canvas,
-            Offset(pt.dx - labelTp.width / 2, pt.dy - labelTp.height - 6),
+
+          final pillW = labelTp.width + 10;
+          final pillH = labelTp.height + 6;
+          final pillX = (pt.dx - pillW / 2).clamp(2.0, size.width - pillW - 2);
+          final pillY = (pt.dy - pillH - 8).clamp(2.0, size.height - padB - pillH);
+          final pillRect = RRect.fromRectAndRadius(
+            Rect.fromLTWH(pillX, pillY, pillW, pillH),
+            const Radius.circular(6),
           );
+
+          canvas.drawRRect(
+            pillRect,
+            Paint()..color = _StrengthGraphsScreenState._bgContainerHigh,
+          );
+          canvas.drawRRect(
+            pillRect,
+            Paint()
+              ..color = s.color.withValues(alpha: 0.75)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.0,
+          );
+          labelTp.paint(canvas, Offset(pillX + 5, pillY + 3));
         }
       }
     }

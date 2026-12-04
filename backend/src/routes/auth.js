@@ -37,10 +37,10 @@ function normalizeEmail(raw) {
 }
 
 /**
- * POST /api/auth/signup
+ * POST /api/auth/signup and POST /api/auth/register
  * Body: { name, email, password }
  */
-router.post('/signup', async (req, res, next) => {
+async function handleSignUp(req, res, next) {
   try {
     const db = getDb();
     const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
@@ -108,7 +108,10 @@ router.post('/signup', async (req, res, next) => {
     }
     return next(err);
   }
-});
+}
+
+router.post('/signup', handleSignUp);
+router.post('/register', handleSignUp);
 
 /**
  * POST /api/auth/login

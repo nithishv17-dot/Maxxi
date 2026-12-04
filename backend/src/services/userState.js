@@ -46,9 +46,13 @@ async function loadFullUserState(db, userId) {
   }
 
   const exerciseSetsByCategory = {};
+  const exerciseSetDatesByCategory = {};
   for (const doc of exerciseSetDocs) {
     if (doc.categoryId && doc.exercises && typeof doc.exercises === 'object') {
       exerciseSetsByCategory[doc.categoryId] = doc.exercises;
+      if (doc.updatedAt) {
+        exerciseSetDatesByCategory[doc.categoryId] = new Date(doc.updatedAt).toISOString();
+      }
     }
   }
 
@@ -82,6 +86,7 @@ async function loadFullUserState(db, userId) {
       streak_at_checkin: c.streakAtCheckIn ?? 0,
     })),
     exerciseSetsByCategory,
+    exerciseSetDatesByCategory,
   };
 }
 

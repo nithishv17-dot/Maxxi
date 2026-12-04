@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:provider/provider.dart';
 import '../../core/constants/app_constants.dart';
 import '../../core/theme/app_theme.dart';
 import '../../models/workout_entry.dart';
 import '../../models/weekly_checkin.dart';
 import '../../services/database_service.dart';
 import '../../services/photo_storage_service.dart';
+import '../../services/streak_service.dart';
 
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({super.key});
@@ -22,11 +24,20 @@ class _HistoryScreenState extends State<HistoryScreen> {
   List<WeeklyCheckIn> _weeklyCheckIns = [];
   int _totalWorkoutsCount = 0;
   bool _loading = true;
+  String? _loadedSignature;
 
   @override
   void initState() {
     super.initState();
     _loadHistoryData();
+  }
+
+  StreakService? _tryWatchStreak(BuildContext context) {
+    try {
+      return Provider.of<StreakService>(context);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<void> _loadHistoryData() async {
@@ -63,6 +74,19 @@ class _HistoryScreenState extends State<HistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final streakService = _tryWatchStreak(context);
+    if (streakService != null) {
+      final sig =
+          '${_db.activeUserId}|${streakService.streakCount}|${streakService.isCompletedToday}|${streakService.checkIns.length}';
+      if (_loadedSignature != sig && !_loading) {
+        _loadedSignature = sig;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _loadHistoryData();
+        });
+      }
+      _loadedSignature ??= sig;
+    }
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Workout History'),

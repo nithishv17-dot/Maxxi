@@ -52,14 +52,17 @@ class StreakService extends ChangeNotifier {
 
   static String formatDate(DateTime dt) => DateFormat('yyyy-MM-dd').format(dt);
 
+  String _scopedPrefKey(String baseKey) =>
+      AppConstants.scopedUserKey(baseKey, _db.activeUserId);
+
   Future<void> init() async {
     if (_isInitialized) return;
     final prefs = await SharedPreferences.getInstance();
 
-    _escalationStartHour = prefs.getInt(AppConstants.keyEscalationStartHour) ??
+    _escalationStartHour = prefs.getInt(_scopedPrefKey(AppConstants.keyEscalationStartHour)) ??
         AppConstants.defaultEscalationStartHour;
     _hourlyNotificationsEnabled =
-        prefs.getBool(AppConstants.keyHourlyNotificationsEnabled) ?? false;
+        prefs.getBool(_scopedPrefKey(AppConstants.keyHourlyNotificationsEnabled)) ?? false;
 
     await refreshStreakState();
     _isInitialized = true;
@@ -69,11 +72,16 @@ class StreakService extends ChangeNotifier {
   /// Reloads preferences, database records, and streak state after auth changes or cloud sync.
   Future<void> reloadFromStorage() async {
     final prefs = await SharedPreferences.getInstance();
-    _escalationStartHour = prefs.getInt(AppConstants.keyEscalationStartHour) ??
+    _escalationStartHour = prefs.getInt(_scopedPrefKey(AppConstants.keyEscalationStartHour)) ??
         AppConstants.defaultEscalationStartHour;
     _hourlyNotificationsEnabled =
-        prefs.getBool(AppConstants.keyHourlyNotificationsEnabled) ?? false;
+        prefs.getBool(_scopedPrefKey(AppConstants.keyHourlyNotificationsEnabled)) ?? false;
     _isCheckInSimulated = false;
+    _isWeeklyCheckInDue = false;
+    _daysUntilNextCheckIn = 6;
+    _checkInCycleDay = 1;
+    _latestCheckIn = null;
+    _checkIns = [];
     await refreshStreakState();
   }
 
@@ -84,10 +92,10 @@ class StreakService extends ChangeNotifier {
     final todayStr = formatDate(now);
     final yesterdayStr = formatDate(now.subtract(const Duration(days: 1)));
 
-    // Read stored streak count & last completed date
-    int storedStreak = prefs.getInt(AppConstants.keyStreakCount) ?? 0;
+    // Read stored streak count & last completed date for active user
+    int storedStreak = prefs.getInt(_scopedPrefKey(AppConstants.keyStreakCount)) ?? 0;
     String? lastCompletedDate =
-        prefs.getString(AppConstants.keyLastCompletedDate);
+        prefs.getString(_scopedPrefKey(AppConstants.keyLastCompletedDate));
 
     // Verify against local SQLite database
     final hasWorkoutToday = await _db.hasWorkoutOnDate(todayStr);
@@ -97,15 +105,15 @@ class StreakService extends ChangeNotifier {
       if (storedStreak == 0) {
         storedStreak = 1;
       }
-      await prefs.setInt(AppConstants.keyStreakCount, storedStreak);
-      await prefs.setString(AppConstants.keyLastCompletedDate, todayStr);
+      await prefs.setInt(_scopedPrefKey(AppConstants.keyStreakCount), storedStreak);
+      await prefs.setString(_scopedPrefKey(AppConstants.keyLastCompletedDate), todayStr);
     } else {
       // Check if streak was broken (last completed was before yesterday)
       if (lastCompletedDate != null &&
           lastCompletedDate != todayStr &&
           lastCompletedDate != yesterdayStr) {
         storedStreak = 0;
-        await prefs.setInt(AppConstants.keyStreakCount, 0);
+        await prefs.setInt(_scopedPrefKey(AppConstants.keyStreakCount), 0);
       }
     }
 
@@ -150,22 +158,22 @@ class StreakService extends ChangeNotifier {
     _latestCheckIn = _checkIns.isNotEmpty ? _checkIns.first : null;
 
     String? lastCheckInDate =
-        prefs.getString(AppConstants.keyLastWeeklyCheckInDate);
+        prefs.getString(_scopedPrefKey(AppConstants.keyLastWeeklyCheckInDate));
     if (lastCheckInDate == null && _latestCheckIn != null) {
       lastCheckInDate = _latestCheckIn!.dateString;
       await prefs.setString(
-        AppConstants.keyLastWeeklyCheckInDate,
+        _scopedPrefKey(AppConstants.keyLastWeeklyCheckInDate),
         lastCheckInDate,
       );
     }
 
     String? cycleStartDate =
-        prefs.getString(AppConstants.keyCheckInCycleStartDate);
+        prefs.getString(_scopedPrefKey(AppConstants.keyCheckInCycleStartDate));
     if (cycleStartDate == null) {
       final earliestWorkout = await _db.getEarliestWorkoutDate();
       cycleStartDate = earliestWorkout ?? todayStr;
       await prefs.setString(
-        AppConstants.keyCheckInCycleStartDate,
+        _scopedPrefKey(AppConstants.keyCheckInCycleStartDate),
         cycleStartDate,
       );
     }
@@ -200,7 +208,7 @@ class StreakService extends ChangeNotifier {
     final sp = prefs ?? await SharedPreferences.getInstance();
     final current = now ?? DateTime.now();
     final lastReminderMs =
-        sp.getInt(AppConstants.keyLastCheckInReminderTs) ?? 0;
+        sp.getInt(_scopedPrefKey(AppConstants.keyLastCheckInReminderTs)) ?? 0;
     final elapsed = current.difference(
       DateTime.fromMillisecondsSinceEpoch(lastReminderMs),
     );
@@ -212,7 +220,7 @@ class StreakService extends ChangeNotifier {
         cycleDay: checkInCycleDay < 7 ? 7 : checkInCycleDay,
       );
       await sp.setInt(
-        AppConstants.keyLastCheckInReminderTs,
+        _scopedPrefKey(AppConstants.keyLastCheckInReminderTs),
         current.millisecondsSinceEpoch,
       );
     }
@@ -257,9 +265,9 @@ class StreakService extends ChangeNotifier {
       streakAtCheckIn: checkIn.streakAtCheckIn,
     );
 
-    await prefs.setString(AppConstants.keyLastWeeklyCheckInDate, todayStr);
-    await prefs.setString(AppConstants.keyCheckInCycleStartDate, todayStr);
-    await prefs.remove(AppConstants.keyLastCheckInReminderTs);
+    await prefs.setString(_scopedPrefKey(AppConstants.keyLastWeeklyCheckInDate), todayStr);
+    await prefs.setString(_scopedPrefKey(AppConstants.keyCheckInCycleStartDate), todayStr);
+    await prefs.remove(_scopedPrefKey(AppConstants.keyLastCheckInReminderTs));
 
     _isCheckInSimulated = false;
     _isWeeklyCheckInDue = false;
@@ -327,13 +335,13 @@ class StreakService extends ChangeNotifier {
     int newStreak = _state.streakCount;
     if (!_state.isCompletedToday) {
       newStreak += 1;
-      await prefs.setInt(AppConstants.keyStreakCount, newStreak);
-      await prefs.setString(AppConstants.keyLastCompletedDate, todayStr);
+      await prefs.setInt(_scopedPrefKey(AppConstants.keyStreakCount), newStreak);
+      await prefs.setString(_scopedPrefKey(AppConstants.keyLastCompletedDate), todayStr);
     }
 
     // Ensure check-in cycle start date is anchored to first workout
-    prefs.getString(AppConstants.keyCheckInCycleStartDate) ??
-        await prefs.setString(AppConstants.keyCheckInCycleStartDate, todayStr);
+    prefs.getString(_scopedPrefKey(AppConstants.keyCheckInCycleStartDate)) ??
+        await prefs.setString(_scopedPrefKey(AppConstants.keyCheckInCycleStartDate), todayStr);
 
     await _refreshWeeklyCheckInState(prefs, now, todayStr, newStreak);
 
@@ -407,7 +415,7 @@ class StreakService extends ChangeNotifier {
   Future<void> setHourlyNotificationsEnabled(bool enabled) async {
     _hourlyNotificationsEnabled = enabled;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(AppConstants.keyHourlyNotificationsEnabled, enabled);
+    await prefs.setBool(_scopedPrefKey(AppConstants.keyHourlyNotificationsEnabled), enabled);
     await _cloudSync.pushPreferences(hourlyNotificationsEnabled: enabled);
     notifyListeners();
   }
@@ -416,7 +424,7 @@ class StreakService extends ChangeNotifier {
   Future<void> setEscalationStartHour(int hour) async {
     _escalationStartHour = hour;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setInt(AppConstants.keyEscalationStartHour, hour);
+    await prefs.setInt(_scopedPrefKey(AppConstants.keyEscalationStartHour), hour);
     await _cloudSync.pushPreferences(escalationStartHour: hour);
     await refreshStreakState();
   }

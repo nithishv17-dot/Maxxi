@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
 import '../services/cloud_sync_service.dart';
+import '../services/database_service.dart';
 import '../services/streak_service.dart';
 
 class _ExerciseItem {
@@ -65,9 +66,18 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
   late final List<_MuscleGroup> _muscles;
   late final Set<int> _expandedIndices;
   Map<String, List<String>> _loggedSets = {};
+  Map<String, String> _loggedSetDates = {};
   bool _isSavingWorkout = false;
 
-  String get _storageKey => 'maxxi_logged_sets_${widget.category.id}';
+  String get _storageKey => AppConstants.scopedUserKey(
+        'maxxi_logged_sets_${widget.category.id}',
+        DatabaseService().activeUserId,
+      );
+
+  String get _datesStorageKey => AppConstants.scopedUserKey(
+        'maxxi_logged_set_dates_${widget.category.id}',
+        DatabaseService().activeUserId,
+      );
 
   @override
   void initState() {
@@ -337,17 +347,31 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
+      final rawDates = prefs.getString(_datesStorageKey);
+      final loaded = <String, List<String>>{};
+      final loadedDates = <String, String>{};
+
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
-        final loaded = <String, List<String>>{};
         decoded.forEach((key, value) {
           if (value is List) {
             loaded[key] = value.map((e) => e.toString()).toList();
           }
         });
-        if (mounted) {
-          setState(() => _loggedSets = loaded);
-        }
+      }
+      if (rawDates != null && rawDates.isNotEmpty) {
+        final decodedDates = jsonDecode(rawDates) as Map<String, dynamic>;
+        decodedDates.forEach((key, value) {
+          if (value != null) {
+            loadedDates[key] = value.toString();
+          }
+        });
+      }
+      if (mounted) {
+        setState(() {
+          _loggedSets = loaded;
+          _loggedSetDates = loadedDates;
+        });
       }
     } catch (_) {}
   }
@@ -356,6 +380,7 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_storageKey, jsonEncode(_loggedSets));
+      await prefs.setString(_datesStorageKey, jsonEncode(_loggedSetDates));
       await CloudSyncService().pushExerciseSets(
         categoryId: widget.category.id,
         exercises: _loggedSets,
@@ -397,8 +422,10 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
     setState(() {
       if (filled.isNotEmpty) {
         _loggedSets[exercise.id] = result.map((e) => e.trim()).toList();
+        _loggedSetDates[exercise.id] = DateTime.now().toIso8601String();
       } else {
         _loggedSets.remove(exercise.id);
+        _loggedSetDates.remove(exercise.id);
       }
     });
 
@@ -444,7 +471,10 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
         'savedAt': DateTime.now().toIso8601String(),
       };
       await prefs.setString(
-        'maxxi_last_workout_summary',
+        AppConstants.scopedUserKey(
+          'maxxi_last_workout_summary',
+          DatabaseService().activeUserId,
+        ),
         jsonEncode(summaryPayload),
       );
       await _persistSets();

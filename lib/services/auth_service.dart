@@ -7,6 +7,7 @@ import '../core/constants/app_constants.dart';
 import '../models/auth_user.dart';
 import 'api_client.dart';
 import 'cloud_sync_service.dart';
+import 'database_service.dart';
 import 'streak_service.dart';
 
 class AuthService extends ChangeNotifier {
@@ -46,10 +47,14 @@ class AuthService extends ChangeNotifier {
         final decoded = jsonDecode(savedUserRaw) as Map<String, dynamic>;
         _currentUser = AuthUser.fromMap(decoded);
         _token = savedToken;
+        await DatabaseService().setActiveUserId(_currentUser!.id);
       } catch (_) {
         await prefs.remove(AppConstants.keyAuthToken);
         await prefs.remove(AppConstants.keyAuthUserJson);
+        await DatabaseService().setActiveUserId('guest');
       }
+    } else {
+      await DatabaseService().setActiveUserId('guest');
     }
 
     _isInitialized = true;
@@ -250,7 +255,10 @@ class AuthService extends ChangeNotifier {
           jsonEncode(_currentUser!.toMap()),
         );
       }
-      await _sync.hydrateLocalFromCloud(statePayload);
+      await _sync.hydrateLocalFromCloud(
+        statePayload,
+        userId: _currentUser!.id,
+      );
       await streakService.reloadFromStorage();
       _lastSyncMessage = 'Synced with MongoDB Atlas';
       return true;
@@ -270,6 +278,7 @@ class AuthService extends ChangeNotifier {
   }
 
   Future<void> logout({required StreakService streakService}) async {
+    final previousUserId = _currentUser?.id;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(AppConstants.keyAuthToken);
     await prefs.remove(AppConstants.keyAuthUserJson);
@@ -284,7 +293,8 @@ class AuthService extends ChangeNotifier {
     _token = null;
     _lastSyncMessage = null;
 
-    await _sync.clearLocalUserCache();
+    await _sync.clearLocalUserCache(userId: previousUserId);
+    await DatabaseService().setActiveUserId('guest');
     await streakService.reloadFromStorage();
     notifyListeners();
   }
@@ -299,19 +309,23 @@ class AuthService extends ChangeNotifier {
       throw const ApiException('Invalid authentication response from server.');
     }
 
+    final previousUserId = _currentUser?.id;
     final user = AuthUser.fromMap(userRaw);
+    await _sync.clearLocalUserCache(userId: previousUserId);
+
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(AppConstants.keyAuthToken, token);
     await prefs.setString(AppConstants.keyAuthUserJson, jsonEncode(user.toMap()));
+    await DatabaseService().setActiveUserId(user.id);
 
     _token = token;
     _currentUser = user;
 
     final statePayload = res['state'];
     if (statePayload is Map<String, dynamic>) {
-      await _sync.hydrateLocalFromCloud(statePayload);
+      await _sync.hydrateLocalFromCloud(statePayload, userId: user.id);
     } else {
-      await _sync.clearLocalUserCache();
+      await _sync.clearLocalUserCache(userId: user.id);
     }
 
     await streakService.reloadFromStorage();

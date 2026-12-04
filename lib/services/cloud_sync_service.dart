@@ -22,12 +22,16 @@ class CloudSyncService {
     return token;
   }
 
-  /// Hydrates local SQLite + SharedPreferences caches with cloud state scoped to the authenticated user.
-  Future<void> hydrateLocalFromCloud(Map<String, dynamic> statePayload) async {
+  /// Hydrates local SQLite + SharedPreferences caches strictly scoped to [userId].
+  Future<void> hydrateLocalFromCloud(
+    Map<String, dynamic> statePayload, {
+    required String userId,
+  }) async {
     final prefs = await SharedPreferences.getInstance();
+    await _db.setActiveUserId(userId);
 
-    // Clear previous user's exercise set keys and summary before applying incoming state
-    await clearScopedPreferences(prefs);
+    // Ensure zero previous or leftover local entries leak into this user's view
+    await clearScopedPreferences(prefs, userId: userId);
 
     final rawWorkouts = statePayload['workouts'];
     final workouts = <WorkoutEntry>[];
@@ -86,14 +90,31 @@ class CloudSyncService {
     await _db.replaceAllWeeklyCheckIns(checkIns);
 
     final rawSetsByCat = statePayload['exerciseSetsByCategory'];
+    final rawSetDatesByCat = statePayload['exerciseSetDatesByCategory'];
     if (rawSetsByCat is Map) {
       for (final entry in rawSetsByCat.entries) {
         final categoryId = entry.key.toString();
         if (entry.value is Map) {
           await prefs.setString(
-            'maxxi_logged_sets_$categoryId',
+            AppConstants.scopedUserKey('maxxi_logged_sets_$categoryId', userId),
             jsonEncode(entry.value),
           );
+          final catUpdatedAt = rawSetDatesByCat is Map
+              ? rawSetDatesByCat[categoryId]?.toString()
+              : null;
+          if (catUpdatedAt != null && catUpdatedAt.isNotEmpty) {
+            final exDateMap = <String, String>{};
+            for (final exKey in (entry.value as Map).keys) {
+              exDateMap[exKey.toString()] = catUpdatedAt;
+            }
+            await prefs.setString(
+              AppConstants.scopedUserKey(
+                'maxxi_logged_set_dates_$categoryId',
+                userId,
+              ),
+              jsonEncode(exDateMap),
+            );
+          }
         }
       }
     }
@@ -101,63 +122,112 @@ class CloudSyncService {
     final streakMap = statePayload['streak'];
     if (streakMap is Map) {
       final streakCount = (streakMap['streakCount'] as num?)?.toInt() ?? 0;
-      await prefs.setInt(AppConstants.keyStreakCount, streakCount);
+      await prefs.setInt(
+        AppConstants.scopedUserKey(AppConstants.keyStreakCount, userId),
+        streakCount,
+      );
 
       final lastCompleted = streakMap['lastCompletedDate']?.toString();
       if (lastCompleted != null && lastCompleted.isNotEmpty) {
-        await prefs.setString(AppConstants.keyLastCompletedDate, lastCompleted);
+        await prefs.setString(
+          AppConstants.scopedUserKey(AppConstants.keyLastCompletedDate, userId),
+          lastCompleted,
+        );
       }
 
       final cycleStart = streakMap['checkInCycleStartDate']?.toString();
       if (cycleStart != null && cycleStart.isNotEmpty) {
-        await prefs.setString(AppConstants.keyCheckInCycleStartDate, cycleStart);
+        await prefs.setString(
+          AppConstants.scopedUserKey(AppConstants.keyCheckInCycleStartDate, userId),
+          cycleStart,
+        );
       }
 
       final lastWeekly = streakMap['lastWeeklyCheckInDate']?.toString();
       if (lastWeekly != null && lastWeekly.isNotEmpty) {
-        await prefs.setString(AppConstants.keyLastWeeklyCheckInDate, lastWeekly);
+        await prefs.setString(
+          AppConstants.scopedUserKey(AppConstants.keyLastWeeklyCheckInDate, userId),
+          lastWeekly,
+        );
       }
 
       final escHour = (streakMap['escalationStartHour'] as num?)?.toInt();
       if (escHour != null) {
-        await prefs.setInt(AppConstants.keyEscalationStartHour, escHour);
+        await prefs.setInt(
+          AppConstants.scopedUserKey(AppConstants.keyEscalationStartHour, userId),
+          escHour,
+        );
       }
 
       final hourlyEnabled = streakMap['hourlyNotificationsEnabled'] as bool?;
       if (hourlyEnabled != null) {
         await prefs.setBool(
-          AppConstants.keyHourlyNotificationsEnabled,
+          AppConstants.scopedUserKey(
+            AppConstants.keyHourlyNotificationsEnabled,
+            userId,
+          ),
           hourlyEnabled,
         );
       }
     }
   }
 
-  /// Removes user-specific local preferences & SQLite data when logging out.
-  Future<void> clearLocalUserCache() async {
+  /// Clears user-scoped SharedPreferences and SQLite data on logout or account switch.
+  Future<void> clearLocalUserCache({String? userId}) async {
     final prefs = await SharedPreferences.getInstance();
-    await clearScopedPreferences(prefs);
-    await _db.clearAllUserData();
+    await clearScopedPreferences(prefs, userId: userId ?? _db.activeUserId);
+    await _db.clearAllUserData(targetUserId: userId);
   }
 
-  Future<void> clearScopedPreferences(SharedPreferences prefs) async {
-    await prefs.remove(AppConstants.keyStreakCount);
-    await prefs.remove(AppConstants.keyLastCompletedDate);
-    await prefs.remove(AppConstants.keyCheckInCycleStartDate);
-    await prefs.remove(AppConstants.keyLastWeeklyCheckInDate);
-    await prefs.remove(AppConstants.keyLastCheckInReminderTs);
-    await prefs.remove('maxxi_last_workout_summary');
+  Future<void> clearScopedPreferences(
+    SharedPreferences prefs, {
+    String? userId,
+  }) async {
+    final scopes = <String?>{
+      userId,
+      _db.activeUserId,
+      'guest',
+    };
+
+    const userPrefKeys = [
+      AppConstants.keyStreakCount,
+      AppConstants.keyLastCompletedDate,
+      AppConstants.keyCheckInCycleStartDate,
+      AppConstants.keyLastWeeklyCheckInDate,
+      AppConstants.keyLastCheckInReminderTs,
+      AppConstants.keyEscalationStartHour,
+      AppConstants.keyHourlyNotificationsEnabled,
+      'maxxi_last_workout_summary',
+      'reprage_last_workout_summary',
+    ];
+
+    // Remove legacy unscoped keys too so pre-auth data cannot leak
+    for (final baseKey in userPrefKeys) {
+      await prefs.remove(baseKey);
+      for (final scope in scopes) {
+        await prefs.remove(AppConstants.scopedUserKey(baseKey, scope));
+      }
+    }
+
     for (final cat in WorkoutCategory.values) {
-      await prefs.remove('maxxi_logged_sets_${cat.id}');
+      final baseSetKey = 'maxxi_logged_sets_${cat.id}';
+      final baseDateKey = 'maxxi_logged_set_dates_${cat.id}';
+      await prefs.remove(baseSetKey);
+      await prefs.remove(baseDateKey);
+      await prefs.remove('reprage_logged_sets_${cat.id}');
+      for (final scope in scopes) {
+        await prefs.remove(AppConstants.scopedUserKey(baseSetKey, scope));
+        await prefs.remove(AppConstants.scopedUserKey(baseDateKey, scope));
+      }
     }
   }
 
-  Future<bool> fetchAndHydrateState() async {
+  Future<bool> fetchAndHydrateState({required String userId}) async {
     final token = await _getAuthToken();
     if (token == null) return false;
     try {
       final payload = await _api.request('GET', '/api/state', token: token);
-      await hydrateLocalFromCloud(payload);
+      await hydrateLocalFromCloud(payload, userId: userId);
       return true;
     } catch (e) {
       if (kDebugMode) {
