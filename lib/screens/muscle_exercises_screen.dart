@@ -1048,14 +1048,6 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
 
     // Default Prefer 12 rps toggle to ON unless existing logged sets use custom reps.
     _prefer12Reps = !hasCustomNon12Reps;
-    if (!_prefer12Reps) {
-      for (int i = 0; i < widget.initialSetTokens.length; i++) {
-        final parsed = ExerciseSetEntry.tryParse(widget.initialSetTokens[i]);
-        if (parsed == null || !parsed.hasExplicitReps) {
-          _repsControllers[i].text = '';
-        }
-      }
-    }
   }
 
   @override
@@ -1073,7 +1065,7 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
   void _togglePrefer12Reps() {
     setState(() {
       _prefer12Reps = !_prefer12Reps;
-      if (_prefer12Reps) {
+      if (!_prefer12Reps) {
         for (final controller in _repsControllers) {
           if (controller.text.trim().isEmpty) {
             controller.text = '12';
@@ -1093,8 +1085,7 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
   void _addSet() {
     setState(() {
       _weightControllers.add(TextEditingController());
-      _repsControllers
-          .add(TextEditingController(text: _prefer12Reps ? '12' : ''));
+      _repsControllers.add(TextEditingController(text: '12'));
       _doubledSets.add(false);
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1127,8 +1118,8 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
         continue;
       }
       final effectiveWeight = _doubledSets[i] ? rawWeight * 2 : rawWeight;
-      final parsedReps = int.tryParse(_repsControllers[i].text.trim());
-      final r = parsedReps ?? (_prefer12Reps ? 12 : null);
+      final r =
+          _prefer12Reps ? 12 : int.tryParse(_repsControllers[i].text.trim());
       final wStr = ExerciseSetEntry.formatNumber(effectiveWeight);
       if (r != null && r > 0) {
         tokens.add('${wStr}x$r');
@@ -1327,7 +1318,7 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                             fontWeight: FontWeight.w600,
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         Expanded(
                           child: Row(
                             mainAxisAlignment: MainAxisAlignment.end,
@@ -1337,13 +1328,13 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                                 isDoubled: isDoubled,
                                 onTap: () => _toggleDoubleWeight(idx),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: 8),
                               Flexible(
                                 flex: 3,
                                 child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 66,
-                                    minWidth: 38,
+                                  constraints: BoxConstraints(
+                                    maxWidth: _prefer12Reps ? 86 : 68,
+                                    minWidth: 42,
                                   ),
                                   child: TextField(
                                     key: Key('weight_field_$idx'),
@@ -1366,68 +1357,69 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 4),
-                              const Text(
-                                'kg',
-                                style: TextStyle(
-                                  color: _MuscleExercisesScreenState
-                                      ._onSurfaceVariant,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
-                                ),
-                              ),
-                              const Padding(
-                                padding: EdgeInsets.symmetric(horizontal: 4),
-                                child: Text(
-                                  '×',
+                              if (_prefer12Reps) ...[
+                                const SizedBox(width: 6),
+                                const Text(
+                                  'kg',
                                   style: TextStyle(
                                     color: _MuscleExercisesScreenState
                                         ._onSurfaceVariant,
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
-                              ),
-                              Flexible(
-                                flex: 2,
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 54,
-                                    minWidth: 34,
-                                  ),
-                                  child: TextField(
-                                    key: Key('reps_field_$idx'),
-                                    controller: _repsControllers[idx],
-                                    onChanged: (_) => setState(() {}),
-                                    keyboardType: TextInputType.number,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(
+                              ] else ...[
+                                const Padding(
+                                  padding: EdgeInsets.symmetric(horizontal: 5),
+                                  child: Text(
+                                    '×',
+                                    style: TextStyle(
                                       color: _MuscleExercisesScreenState
-                                          ._onSurface,
-                                      fontSize: 14,
+                                          ._onSurfaceVariant,
+                                      fontSize: 13,
                                       fontWeight: FontWeight.w600,
-                                      fontFeatures: [
-                                        FontFeature.tabularFigures()
-                                      ],
-                                    ),
-                                    decoration: _compactFieldDecoration(
-                                      _prefer12Reps ? '12' : 'reps',
                                     ),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              const Text(
-                                'reps',
-                                style: TextStyle(
-                                  color: _MuscleExercisesScreenState
-                                      ._onSurfaceVariant,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w500,
+                                Flexible(
+                                  flex: 2,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 60,
+                                      minWidth: 38,
+                                    ),
+                                    child: TextField(
+                                      key: Key('reps_field_$idx'),
+                                      controller: _repsControllers[idx],
+                                      onChanged: (_) => setState(() {}),
+                                      keyboardType: TextInputType.number,
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        color: _MuscleExercisesScreenState
+                                            ._onSurface,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures()
+                                        ],
+                                      ),
+                                      decoration: _compactFieldDecoration('12'),
+                                    ),
+                                  ),
                                 ),
-                              ),
+                                const SizedBox(width: 6),
+                                const Text(
+                                  'reps',
+                                  style: TextStyle(
+                                    color: _MuscleExercisesScreenState
+                                        ._onSurfaceVariant,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                               if (setNumber >= 4) ...[
-                                const SizedBox(width: 2),
+                                const SizedBox(width: 4),
                                 InkWell(
                                   onTap: () => _removeSetAt(idx),
                                   borderRadius: BorderRadius.circular(14),
@@ -1654,39 +1646,44 @@ class _DoubleDumbbellButton extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                Transform.rotate(
-                  angle: -0.65,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.fitness_center_rounded,
-                        size: 13,
-                        color: isDoubled
-                            ? _MuscleExercisesScreenState._brandOrange
-                            : _MuscleExercisesScreenState._onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 1),
-                      Icon(
-                        Icons.fitness_center_rounded,
-                        size: 13,
-                        color: isDoubled
-                            ? _MuscleExercisesScreenState._brandOrange
-                            : _MuscleExercisesScreenState._onSurface,
-                      ),
-                    ],
+                Positioned.fill(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(7),
+                    child: Image.asset(
+                      'assets/icon/dumbbell_2x_btn.png',
+                      fit: BoxFit.cover,
+                    ),
                   ),
                 ),
                 if (isDoubled)
-                  const Positioned(
+                  Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: _MuscleExercisesScreenState._brandOrange
+                            .withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(7),
+                      ),
+                    ),
+                  ),
+                if (isDoubled)
+                  Positioned(
                     right: 2,
                     top: 1,
-                    child: Text(
-                      '2×',
-                      style: TextStyle(
-                        color: _MuscleExercisesScreenState._brandOrange,
-                        fontSize: 8,
-                        fontWeight: FontWeight.w800,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 3, vertical: 0.5),
+                      decoration: BoxDecoration(
+                        color: _MuscleExercisesScreenState._bgSurface
+                            .withValues(alpha: 0.9),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                      child: const Text(
+                        '2×',
+                        style: TextStyle(
+                          color: _MuscleExercisesScreenState._brandOrange,
+                          fontSize: 8,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
                   ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:maxxi/models/escalation_level.dart';
@@ -380,7 +381,7 @@ void main() {
       expect(find.text('Chest flys'), findsOneWidget);
       expect(find.text('0 Logged'), findsOneWidget);
 
-      // Tap an exercise to open the Set Logger modal (Prefer 12 rps ON by default)
+      // Tap an exercise to open the Set Logger modal (single-box 12 rps ON by default)
       await tester.tap(find.text('Flat press'));
       await tester.pumpAndSettle();
       expect(find.text('Enter weight (kg) per set (12 reps)'), findsOneWidget);
@@ -388,18 +389,10 @@ void main() {
       expect(find.text('Set 3'), findsOneWidget);
       expect(find.text('Session Vol: 0 kg'), findsOneWidget);
       expect(find.byKey(const Key('rps_12_toggle')), findsOneWidget);
-      // Both weight and reps fields stay visible when 12 rps is ON, defaulting reps to 12
       expect(find.byKey(const Key('weight_field_0')), findsOneWidget);
-      expect(find.byKey(const Key('reps_field_0')), findsOneWidget);
-      expect(
-        tester
-            .widget<TextField>(find.byKey(const Key('reps_field_0')))
-            .controller!
-            .text,
-        '12',
-      );
+      expect(find.byKey(const Key('reps_field_0')), findsNothing);
 
-      // Enter single-dumbbell weight, toggle 2x, and edit reps directly while 12 rps is ON
+      // Enter single-dumbbell weight and toggle 2x in single-box mode (uses 12 reps)
       await tester.enterText(find.byKey(const Key('weight_field_0')), '10');
       await tester.pumpAndSettle();
       expect(find.text('Session Vol: 120 kg'), findsOneWidget);
@@ -409,16 +402,27 @@ void main() {
       expect(find.text('2×'), findsOneWidget);
       expect(find.text('Session Vol: 240 kg'), findsOneWidget);
 
-      await tester.enterText(find.byKey(const Key('reps_field_0')), '8');
-      await tester.pumpAndSettle();
-      expect(find.text('Session Vol: 160 kg'), findsOneWidget);
-
-      // Toggle Double weight off and switch Prefer 12 rps OFF
-      await tester.tap(find.byKey(const Key('double_weight_btn_0')));
+      // Switch Prefer 12 rps OFF to enter double-box mode with custom reps & 2x active
       await tester.tap(find.byKey(const Key('rps_12_toggle')));
       await tester.pumpAndSettle();
       expect(find.text('Enter weight (kg) & reps per set'), findsOneWidget);
       expect(find.byKey(const Key('reps_field_0')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('reps_field_0')))
+            .controller!
+            .text,
+        '12',
+      );
+      expect(find.text('Session Vol: 240 kg'), findsOneWidget);
+
+      await tester.enterText(find.byKey(const Key('reps_field_0')), '8');
+      await tester.pumpAndSettle();
+      expect(find.text('Session Vol: 160 kg'), findsOneWidget);
+
+      // Toggle Double weight off before saving custom weights x reps
+      await tester.tap(find.byKey(const Key('double_weight_btn_0')));
+      await tester.pumpAndSettle();
 
       // Add Set 4 and verify delete icon appears, then remove it
       await tester.tap(find.text('Add Set'));
@@ -557,8 +561,14 @@ void main() {
         'Tapping plotted points displays distinct real dates, PR, Prev, and Volume toggle',
         (WidgetTester tester) async {
       const uid = 'user_with_date_points';
-      final week1Date = DateTime(2026, 11, 20, 18, 0);
-      final week3Date = DateTime(2026, 12, 4, 15, 0);
+      final now = DateTime.now();
+      final week3Date = DateTime(now.year, now.month, now.day, 15, 0);
+      final week1Date = week3Date.subtract(const Duration(days: 14));
+      final week1Str = StreakService.formatDate(week1Date);
+      final week3Str = StreakService.formatDate(week3Date);
+      final fmt = DateFormat('dd MMM yyyy');
+      final w1Label = fmt.format(week1Date);
+      final w3Label = fmt.format(week3Date);
 
       SharedPreferences.setMockInitialValues({
         AppConstants.keyActiveUserId: uid,
@@ -567,14 +577,14 @@ void main() {
             {
               'exerciseId': 'flat-press',
               'categoryId': 'chest_triceps',
-              'dateString': '2026-11-20',
+              'dateString': week1Str,
               'timestamp': week1Date.toIso8601String(),
               'sets': ['50x10', '50x10'],
             },
             {
               'exerciseId': 'flat-press',
               'categoryId': 'chest_triceps',
-              'dateString': '2026-12-04',
+              'dateString': week3Str,
               'timestamp': week3Date.toIso8601String(),
               'sets': ['57.5x8'],
             },
@@ -599,8 +609,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('57.5 kg'), findsOneWidget);
-      expect(find.text('PR: 57.5 kg (04 Dec 2026)'), findsOneWidget);
-      expect(find.text('Prev: 50kg × 10 (20 Nov 2026)'), findsOneWidget);
+      expect(find.text('PR: 57.5 kg ($w3Label)'), findsOneWidget);
+      expect(find.text('Prev: 50kg × 10 ($w1Label)'), findsOneWidget);
 
       // Tap W3 point on the Chest chart container (first active chart since Self Weight is empty)
       final chestChart = find.descendant(
@@ -620,7 +630,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Point value'), findsOneWidget);
-      expect(find.text('W3 (04 Dec 2026) • 57.5 kg'), findsOneWidget);
+      expect(find.text('W3 ($w3Label) • 57.5 kg'), findsOneWidget);
 
       // Switch to Volume mode and verify session volume metric
       await tester.ensureVisible(find.text('Volume'));

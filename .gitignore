@@ -3,7 +3,10 @@
 *.log
 *.pyc
 *.swp
+*.hprof
 .DS_Store
+Thumbs.db
+Desktop.ini
 .atom/
 .build/
 .buildlog/
@@ -12,45 +15,52 @@
 .swiftpm/
 migrate_working_dir/
 
-# IntelliJ related
+# IDE / Editor
 *.iml
 *.ipr
 *.iws
 .idea/
-
-# The .vscode folder contains launch configuration and tasks you configure in
-# VS Code which you may wish to be included in version control, so this line
-# is commented out by default.
-#.vscode/
+.vscode/
 
 # Flutter/Dart/Pub related
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
+.packages
 .pub-cache/
 .pub/
 /build/
+**/build/
 /coverage/
 
-# Symbolication related
+# Symbolication & Obfuscation
 app.*.symbols
-
-# Obfuscation related
 app.*.map.json
 
-# Android Studio will place build artifacts here
+# Android Studio / Gradle / Kotlin / Release Outputs
 /android/app/debug
 /android/app/profile
 /android/app/release
-
-# Android keystore & build
-*.jks
-*.keystore
+**/.gradle/
+**/.kotlin/
 /android/build/
 /android/app/build/
+**/local.properties
+*.apk
+*.aab
+*.ipa
 
-# Backend secrets & dependencies
+# Signing credentials & secrets (never commit)
+*.jks
+*.keystore
+**/key.properties
 .env
 **/.env
-backend/node_modules/
+**/.env.*
+!**/.env.example
+
+# Node.js / Vercel Backend dependencies & local state
+**/node_modules/
+**/.vercel/
