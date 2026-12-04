@@ -388,9 +388,18 @@ void main() {
       expect(find.text('Set 3'), findsOneWidget);
       expect(find.text('Session Vol: 0 kg'), findsOneWidget);
       expect(find.byKey(const Key('rps_12_toggle')), findsOneWidget);
-      expect(find.byKey(const Key('reps_field_0')), findsNothing);
+      // Both weight and reps fields stay visible when 12 rps is ON, defaulting reps to 12
+      expect(find.byKey(const Key('weight_field_0')), findsOneWidget);
+      expect(find.byKey(const Key('reps_field_0')), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('reps_field_0')))
+            .controller!
+            .text,
+        '12',
+      );
 
-      // Enter single-dumbbell weight and toggle Double weight (2x)
+      // Enter single-dumbbell weight, toggle 2x, and edit reps directly while 12 rps is ON
       await tester.enterText(find.byKey(const Key('weight_field_0')), '10');
       await tester.pumpAndSettle();
       expect(find.text('Session Vol: 120 kg'), findsOneWidget);
@@ -400,7 +409,11 @@ void main() {
       expect(find.text('2×'), findsOneWidget);
       expect(find.text('Session Vol: 240 kg'), findsOneWidget);
 
-      // Toggle Double weight off and switch Prefer 12 rps OFF to enter custom reps
+      await tester.enterText(find.byKey(const Key('reps_field_0')), '8');
+      await tester.pumpAndSettle();
+      expect(find.text('Session Vol: 160 kg'), findsOneWidget);
+
+      // Toggle Double weight off and switch Prefer 12 rps OFF
       await tester.tap(find.byKey(const Key('double_weight_btn_0')));
       await tester.tap(find.byKey(const Key('rps_12_toggle')));
       await tester.pumpAndSettle();
