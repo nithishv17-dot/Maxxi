@@ -380,13 +380,32 @@ void main() {
       expect(find.text('Chest flys'), findsOneWidget);
       expect(find.text('0 Logged'), findsOneWidget);
 
-      // Tap an exercise to open the Set Logger modal
+      // Tap an exercise to open the Set Logger modal (Prefer 12 rps ON by default)
       await tester.tap(find.text('Flat press'));
       await tester.pumpAndSettle();
-      expect(find.text('Enter weight (kg) & reps per set'), findsOneWidget);
+      expect(find.text('Enter weight (kg) per set (12 reps)'), findsOneWidget);
       expect(find.text('Set 1'), findsOneWidget);
       expect(find.text('Set 3'), findsOneWidget);
       expect(find.text('Session Vol: 0 kg'), findsOneWidget);
+      expect(find.byKey(const Key('rps_12_toggle')), findsOneWidget);
+      expect(find.byKey(const Key('reps_field_0')), findsNothing);
+
+      // Enter single-dumbbell weight and toggle Double weight (2x)
+      await tester.enterText(find.byKey(const Key('weight_field_0')), '10');
+      await tester.pumpAndSettle();
+      expect(find.text('Session Vol: 120 kg'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('double_weight_btn_0')));
+      await tester.pumpAndSettle();
+      expect(find.text('2×'), findsOneWidget);
+      expect(find.text('Session Vol: 240 kg'), findsOneWidget);
+
+      // Toggle Double weight off and switch Prefer 12 rps OFF to enter custom reps
+      await tester.tap(find.byKey(const Key('double_weight_btn_0')));
+      await tester.tap(find.byKey(const Key('rps_12_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter weight (kg) & reps per set'), findsOneWidget);
+      expect(find.byKey(const Key('reps_field_0')), findsOneWidget);
 
       // Add Set 4 and verify delete icon appears, then remove it
       await tester.tap(find.text('Add Set'));
