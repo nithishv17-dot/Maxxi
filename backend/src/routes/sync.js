@@ -166,17 +166,27 @@ router.put('/exercise-sets/:categoryId', async (req, res, next) => {
       }
     }
 
-    const now = new Date();
+    const rawHistory = req.body?.history;
+    const setPayload = {
+      userId: req.userId,
+      categoryId,
+      exercises: sanitizedExercises,
+      updatedAt: new Date(),
+    };
+    if (rawHistory && typeof rawHistory === 'object' && !Array.isArray(rawHistory)) {
+      const sanitizedHistory = {};
+      for (const [exId, entries] of Object.entries(rawHistory)) {
+        if (typeof exId === 'string' && Array.isArray(entries)) {
+          sanitizedHistory[exId] = entries.slice(-24);
+        }
+      }
+      setPayload.history = sanitizedHistory;
+    }
+
+    const now = setPayload.updatedAt;
     await db.collection('exercise_sets').updateOne(
       { userId: req.userId, categoryId },
-      {
-        $set: {
-          userId: req.userId,
-          categoryId,
-          exercises: sanitizedExercises,
-          updatedAt: now,
-        },
-      },
+      { $set: setPayload },
       { upsert: true }
     );
 

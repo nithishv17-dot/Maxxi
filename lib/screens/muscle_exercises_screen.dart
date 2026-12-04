@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
+import '../models/exercise_log.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/database_service.dart';
 import '../services/streak_service.dart';
@@ -67,6 +69,7 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
   late final Set<int> _expandedIndices;
   Map<String, List<String>> _loggedSets = {};
   Map<String, String> _loggedSetDates = {};
+  Map<String, List<ExerciseSessionRecord>> _exerciseHistory = {};
   bool _isSavingWorkout = false;
 
   String get _storageKey => AppConstants.scopedUserKey(
@@ -76,6 +79,11 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
 
   String get _datesStorageKey => AppConstants.scopedUserKey(
         'maxxi_logged_set_dates_${widget.category.id}',
+        DatabaseService().activeUserId,
+      );
+
+  String get _historyStorageKey => AppConstants.scopedUserKey(
+        'maxxi_exercise_history',
         DatabaseService().activeUserId,
       );
 
@@ -348,8 +356,10 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
       final prefs = await SharedPreferences.getInstance();
       final raw = prefs.getString(_storageKey);
       final rawDates = prefs.getString(_datesStorageKey);
+      final rawHistory = prefs.getString(_historyStorageKey);
       final loaded = <String, List<String>>{};
       final loadedDates = <String, String>{};
+      final loadedHistory = <String, List<ExerciseSessionRecord>>{};
 
       if (raw != null && raw.isNotEmpty) {
         final decoded = jsonDecode(raw) as Map<String, dynamic>;
@@ -367,10 +377,22 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
           }
         });
       }
+      if (rawHistory != null && rawHistory.isNotEmpty) {
+        final decodedHist = jsonDecode(rawHistory) as Map<String, dynamic>;
+        decodedHist.forEach((exId, listVal) {
+          if (listVal is List) {
+            loadedHistory[exId] = listVal
+                .whereType<Map<String, dynamic>>()
+                .map(ExerciseSessionRecord.fromMap)
+                .toList();
+          }
+        });
+      }
       if (mounted) {
         setState(() {
           _loggedSets = loaded;
           _loggedSetDates = loadedDates;
+          _exerciseHistory = loadedHistory;
         });
       }
     } catch (_) {}
@@ -381,29 +403,69 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(_storageKey, jsonEncode(_loggedSets));
       await prefs.setString(_datesStorageKey, jsonEncode(_loggedSetDates));
+
+      final serializedHistoryAll = <String, dynamic>{};
+      final categoryHistory = <String, List<Map<String, dynamic>>>{};
+      final categoryExerciseIds = _muscles
+          .expand((m) => m.exercises)
+          .map((e) => e.id)
+          .toSet();
+
+      _exerciseHistory.forEach((exId, records) {
+        final maps = records.map((r) => r.toMap()).toList();
+        serializedHistoryAll[exId] = maps;
+        if (categoryExerciseIds.contains(exId)) {
+          categoryHistory[exId] = maps;
+        }
+      });
+
+      await prefs.setString(
+        _historyStorageKey,
+        jsonEncode(serializedHistoryAll),
+      );
       await CloudSyncService().pushExerciseSets(
         categoryId: widget.category.id,
         exercises: _loggedSets,
+        history: categoryHistory,
       );
     } catch (_) {}
   }
 
   int get _loggedCount {
     return _loggedSets.values
-        .where((weights) => weights.any((w) => w.trim().isNotEmpty))
+        .where((tokens) => ExerciseSetEntry.parseList(tokens).isNotEmpty)
         .length;
   }
 
-  List<String> _filledWeights(String exId) {
+  List<ExerciseSetEntry> _parsedSets(String exId) {
     final arr = _loggedSets[exId];
     if (arr == null) return const [];
-    return arr.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    return ExerciseSetEntry.parseList(arr);
+  }
+
+  String _formatSetsSummary(List<ExerciseSetEntry> sets) {
+    if (sets.isEmpty) return '';
+    final hasReps = sets.any((s) => s.hasExplicitReps);
+    if (!hasReps) {
+      final weights = sets.map((s) => ExerciseSetEntry.formatNumber(s.weight));
+      return '${weights.join(' • ')} kg';
+    }
+    final parts = sets.map((s) => s.formatDisplay()).join(' • ');
+    final volStr =
+        ExerciseSetEntry.formatNumber(ExerciseSetEntry.calculateVolume(sets));
+    return '$parts • Vol $volStr kg';
   }
 
   Future<void> _openSetLoggerModal(_ExerciseItem exercise) async {
+    final now = DateTime.now();
+    final todayStr = StreakService.formatDate(now);
     final existing = _loggedSets[exercise.id];
-    final initialValues =
+    final initialTokens =
         (existing != null && existing.length >= 3) ? existing : ['', '', ''];
+    final records = WorkoutAnalyticsHelper.summarizeExerciseRecords(
+      _exerciseHistory[exercise.id] ?? const [],
+      currentDateString: todayStr,
+    );
 
     final result = await showDialog<List<String>>(
       context: context,
@@ -411,21 +473,47 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
       barrierColor: _bgContainerLowest.withValues(alpha: 0.8),
       builder: (_) => _SetLoggerDialog(
         exerciseName: exercise.name,
-        initialWeights: initialValues,
+        initialSetTokens: initialTokens,
+        previousSession: records.previousSession,
+        prWeight: records.prWeight,
+        prVolume: records.prVolume,
       ),
     );
 
     if (result == null || !mounted) return;
 
-    final filled =
-        result.map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+    final parsedSets = ExerciseSetEntry.parseList(result);
     setState(() {
-      if (filled.isNotEmpty) {
+      if (parsedSets.isNotEmpty) {
         _loggedSets[exercise.id] = result.map((e) => e.trim()).toList();
-        _loggedSetDates[exercise.id] = DateTime.now().toIso8601String();
+        _loggedSetDates[exercise.id] = now.toIso8601String();
+
+        final existingList = List<ExerciseSessionRecord>.from(
+          _exerciseHistory[exercise.id] ?? const [],
+        );
+        existingList.removeWhere((s) => s.dateString == todayStr);
+        existingList.add(
+          ExerciseSessionRecord(
+            exerciseId: exercise.id,
+            categoryId: widget.category.id,
+            dateString: todayStr,
+            timestamp: now,
+            sets: parsedSets,
+          ),
+        );
+        existingList.sort((a, b) => a.timestamp.compareTo(b.timestamp));
+        _exerciseHistory[exercise.id] = existingList;
       } else {
         _loggedSets.remove(exercise.id);
         _loggedSetDates.remove(exercise.id);
+        final existingList = List<ExerciseSessionRecord>.from(
+          _exerciseHistory[exercise.id] ?? const [],
+        )..removeWhere((s) => s.dateString == todayStr);
+        if (existingList.isEmpty) {
+          _exerciseHistory.remove(exercise.id);
+        } else {
+          _exerciseHistory[exercise.id] = existingList;
+        }
       }
     });
 
@@ -451,13 +539,16 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
     try {
       final loggedExercises = <String, List<String>>{};
       final summaryParts = <String>[];
+      double totalWorkoutVolume = 0;
 
       for (final group in _muscles) {
         for (final ex in group.exercises) {
-          final filled = _filledWeights(ex.id);
-          if (filled.isNotEmpty) {
-            loggedExercises[ex.id] = filled;
-            summaryParts.add('${ex.name}: ${filled.join('/')} kg');
+          final parsed = _parsedSets(ex.id);
+          if (parsed.isNotEmpty) {
+            loggedExercises[ex.id] = parsed.map((s) => s.toToken()).toList();
+            totalWorkoutVolume += ExerciseSetEntry.calculateVolume(parsed);
+            final displaySets = parsed.map((s) => s.formatDisplay()).join(' / ');
+            summaryParts.add('${ex.name}: $displaySets');
           }
         }
       }
@@ -467,6 +558,7 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
         'splitKey': widget.category.id,
         'splitTitle': widget.category.displayName,
         'loggedCount': loggedExercises.length,
+        'totalVolume': totalWorkoutVolume,
         'exercises': loggedExercises,
         'savedAt': DateTime.now().toIso8601String(),
       };
@@ -479,9 +571,15 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
       );
       await _persistSets();
 
+      final notesList = <String>[
+        if (totalWorkoutVolume > 0)
+          'Total Vol ${ExerciseSetEntry.formatNumber(totalWorkoutVolume)} kg',
+        ...summaryParts,
+      ];
+
       await streakService.logWorkout(
         category: widget.category,
-        notes: summaryParts.isNotEmpty ? summaryParts.join(' • ') : null,
+        notes: notesList.isNotEmpty ? notesList.join(' • ') : null,
       );
 
       if (!mounted) return;
@@ -693,8 +791,20 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
                             ),
                             child: Column(
                               children: muscle.exercises.map((ex) {
-                                final filled = _filledWeights(ex.id);
-                                final hasLogged = filled.isNotEmpty;
+                                final parsed = _parsedSets(ex.id);
+                                final hasLogged = parsed.isNotEmpty;
+                                final todayStr =
+                                    StreakService.formatDate(DateTime.now());
+                                final records =
+                                    WorkoutAnalyticsHelper.summarizeExerciseRecords(
+                                  _exerciseHistory[ex.id] ?? const [],
+                                  currentDateString: todayStr,
+                                );
+                                final subtitleText = hasLogged
+                                    ? _formatSetsSummary(parsed)
+                                    : (records.previousSession != null
+                                        ? 'Prev: ${records.previousSession!.sets.map((s) => s.formatDisplay()).join(' • ')}'
+                                        : ex.meta);
 
                                 return Padding(
                                   padding: const EdgeInsets.only(bottom: 8),
@@ -735,23 +845,62 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
                                               crossAxisAlignment:
                                                   CrossAxisAlignment.start,
                                               children: [
-                                                Text(
-                                                  ex.name,
-                                                  style: const TextStyle(
-                                                    color: _onSurface,
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w600,
-                                                  ),
+                                                Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        ex.name,
+                                                        style: const TextStyle(
+                                                          color: _onSurface,
+                                                          fontSize: 14,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    if (records.prWeight !=
+                                                        null) ...[
+                                                      const SizedBox(width: 6),
+                                                      Container(
+                                                        padding: const EdgeInsets
+                                                            .symmetric(
+                                                          horizontal: 6,
+                                                          vertical: 2,
+                                                        ),
+                                                        decoration:
+                                                            BoxDecoration(
+                                                          color: _brandOrange
+                                                              .withValues(
+                                                                  alpha: 0.16),
+                                                          borderRadius:
+                                                              BorderRadius
+                                                                  .circular(6),
+                                                        ),
+                                                        child: Text(
+                                                          'PR ${ExerciseSetEntry.formatNumber(records.prWeight!)} kg',
+                                                          style:
+                                                              const TextStyle(
+                                                            color: _brandOrange,
+                                                            fontSize: 10,
+                                                            fontWeight:
+                                                                FontWeight.w700,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ],
                                                 ),
                                                 const SizedBox(height: 2),
                                                 Text(
-                                                  hasLogged
-                                                      ? '${filled.join(' • ')} kg'
-                                                      : ex.meta,
+                                                  subtitleText,
                                                   style: TextStyle(
                                                     color: hasLogged
                                                         ? _brandEmerald
-                                                        : _onSurfaceVariant,
+                                                        : (records
+                                                                    .previousSession !=
+                                                                null
+                                                            ? _brandBlue
+                                                            : _onSurfaceVariant),
                                                     fontSize: 12,
                                                     fontWeight: hasLogged
                                                         ? FontWeight.w600
@@ -845,11 +994,17 @@ class _MuscleExercisesScreenState extends State<MuscleExercisesScreen> {
 
 class _SetLoggerDialog extends StatefulWidget {
   final String exerciseName;
-  final List<String> initialWeights;
+  final List<String> initialSetTokens;
+  final ExerciseSessionRecord? previousSession;
+  final double? prWeight;
+  final double? prVolume;
 
   const _SetLoggerDialog({
     required this.exerciseName,
-    required this.initialWeights,
+    required this.initialSetTokens,
+    this.previousSession,
+    this.prWeight,
+    this.prVolume,
   });
 
   @override
@@ -858,20 +1013,38 @@ class _SetLoggerDialog extends StatefulWidget {
 
 class _SetLoggerDialogState extends State<_SetLoggerDialog> {
   final ScrollController _scrollController = ScrollController();
-  late final List<TextEditingController> _controllers;
+  late final List<TextEditingController> _weightControllers;
+  late final List<TextEditingController> _repsControllers;
 
   @override
   void initState() {
     super.initState();
-    _controllers = widget.initialWeights
-        .map((val) => TextEditingController(text: val))
-        .toList();
+    _weightControllers = [];
+    _repsControllers = [];
+    for (final raw in widget.initialSetTokens) {
+      final parsed = ExerciseSetEntry.tryParse(raw);
+      _weightControllers.add(
+        TextEditingController(
+          text: parsed != null ? ExerciseSetEntry.formatNumber(parsed.weight) : '',
+        ),
+      );
+      _repsControllers.add(
+        TextEditingController(
+          text: (parsed != null && parsed.hasExplicitReps)
+              ? parsed.reps.toString()
+              : '',
+        ),
+      );
+    }
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    for (final c in _controllers) {
+    for (final c in _weightControllers) {
+      c.dispose();
+    }
+    for (final c in _repsControllers) {
       c.dispose();
     }
     super.dispose();
@@ -879,7 +1052,8 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
 
   void _addSet() {
     setState(() {
-      _controllers.add(TextEditingController());
+      _weightControllers.add(TextEditingController());
+      _repsControllers.add(TextEditingController());
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scrollController.hasClients) {
@@ -893,15 +1067,44 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
   }
 
   void _removeSetAt(int index) {
-    if (index < 3 || index >= _controllers.length) return;
-    final removed = _controllers.removeAt(index);
-    removed.dispose();
+    if (index < 3 || index >= _weightControllers.length) return;
+    final w = _weightControllers.removeAt(index);
+    final r = _repsControllers.removeAt(index);
+    w.dispose();
+    r.dispose();
     setState(() {});
+  }
+
+  List<String> _collectTokens() {
+    final tokens = <String>[];
+    for (int i = 0; i < _weightControllers.length; i++) {
+      final w = double.tryParse(_weightControllers[i].text.trim());
+      if (w == null || w <= 0) {
+        tokens.add('');
+        continue;
+      }
+      final r = int.tryParse(_repsControllers[i].text.trim());
+      final wStr = ExerciseSetEntry.formatNumber(w);
+      if (r != null && r > 0) {
+        tokens.add('${wStr}x$r');
+      } else {
+        tokens.add(wStr);
+      }
+    }
+    return tokens;
+  }
+
+  double _currentSessionVolume() {
+    final entries = ExerciseSetEntry.parseList(_collectTokens());
+    return ExerciseSetEntry.calculateVolume(entries);
   }
 
   @override
   Widget build(BuildContext context) {
-    final maxListHeight = MediaQuery.of(context).size.height * 0.45;
+    final maxListHeight = MediaQuery.of(context).size.height * 0.42;
+    final liveVolume = _currentSessionVolume();
+    final hasPrev = widget.previousSession != null;
+    final hasPr = widget.prWeight != null;
 
     return Dialog(
       backgroundColor: _MuscleExercisesScreenState._bgContainerHigh,
@@ -911,9 +1114,9 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
           color: _MuscleExercisesScreenState._outlineVariant,
         ),
       ),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
       child: Padding(
-        padding: const EdgeInsets.all(24),
+        padding: const EdgeInsets.all(20),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -930,13 +1133,13 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                         widget.exerciseName,
                         style: const TextStyle(
                           color: _MuscleExercisesScreenState._onSurface,
-                          fontSize: 20,
+                          fontSize: 19,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                       const SizedBox(height: 4),
                       const Text(
-                        'Enter weight (kg) per set',
+                        'Enter weight (kg) & reps per set',
                         style: TextStyle(
                           color: _MuscleExercisesScreenState._onSurfaceVariant,
                           fontSize: 12,
@@ -949,8 +1152,8 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                   onTap: () => Navigator.of(context).pop(),
                   borderRadius: BorderRadius.circular(18),
                   child: Container(
-                    width: 36,
-                    height: 36,
+                    width: 34,
+                    height: 34,
                     decoration: const BoxDecoration(
                       color: _MuscleExercisesScreenState._bgContainer,
                       shape: BoxShape.circle,
@@ -965,21 +1168,77 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
               ],
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 12),
 
-            // Scrollable Sets Container (max 45% viewport height)
+            // Previous Workout Benchmark, PR & Live Session Volume Banner
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: _MuscleExercisesScreenState._bgContainer,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: _MuscleExercisesScreenState._outlineVariant,
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        hasPr
+                            ? 'PR: ${ExerciseSetEntry.formatNumber(widget.prWeight!)} kg'
+                            : 'PR: —',
+                        style: const TextStyle(
+                          color: _MuscleExercisesScreenState._brandOrange,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      Text(
+                        'Session Vol: ${ExerciseSetEntry.formatNumber(liveVolume)} kg',
+                        style: const TextStyle(
+                          color: _MuscleExercisesScreenState._brandEmerald,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    hasPrev
+                        ? 'Previous (${DateFormat('dd MMM yyyy').format(widget.previousSession!.timestamp)}): ${widget.previousSession!.sets.map((s) => s.formatDisplay()).join(' • ')}'
+                        : 'Previous: No prior session logged',
+                    style: TextStyle(
+                      color: hasPrev
+                          ? _MuscleExercisesScreenState._brandBlue
+                          : _MuscleExercisesScreenState._onSurfaceVariant,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 12),
+
+            // Scrollable Sets Container (weight x reps per set)
             ConstrainedBox(
               constraints: BoxConstraints(maxHeight: maxListHeight),
               child: ListView.separated(
                 controller: _scrollController,
                 shrinkWrap: true,
-                itemCount: _controllers.length,
+                itemCount: _weightControllers.length,
                 separatorBuilder: (_, _) => const SizedBox(height: 8),
                 itemBuilder: (context, idx) {
                   final setNumber = idx + 1;
                   return Container(
                     padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
+                        horizontal: 10, vertical: 8),
                     decoration: BoxDecoration(
                       color: _MuscleExercisesScreenState._bgContainer,
                       borderRadius: BorderRadius.circular(12),
@@ -989,37 +1248,47 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                     ),
                     child: Row(
                       children: [
-                        Text(
-                          'Set $setNumber',
-                          style: const TextStyle(
-                            color: _MuscleExercisesScreenState._onSurface,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                        SizedBox(
+                          width: 44,
+                          child: Text(
+                            'Set $setNumber',
+                            style: const TextStyle(
+                              color: _MuscleExercisesScreenState._onSurface,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
                         ),
-                        const Spacer(),
-                        SizedBox(
-                          width: 82,
+                        Expanded(
                           child: TextField(
-                            controller: _controllers[idx],
+                            key: Key('weight_field_$idx'),
+                            controller: _weightControllers[idx],
+                            onChanged: (_) => setState(() {}),
                             keyboardType: const TextInputType.numberWithOptions(
                                 decimal: true),
                             textAlign: TextAlign.right,
                             style: const TextStyle(
                               color: _MuscleExercisesScreenState._onSurface,
-                              fontSize: 16,
+                              fontSize: 15,
                               fontWeight: FontWeight.w600,
                               fontFeatures: [FontFeature.tabularFigures()],
                             ),
                             decoration: InputDecoration(
                               hintText: '0',
+                              suffixText: ' kg',
+                              suffixStyle: const TextStyle(
+                                color: _MuscleExercisesScreenState
+                                    ._onSurfaceVariant,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                               hintStyle: const TextStyle(
                                 color: _MuscleExercisesScreenState
                                     ._onSurfaceVariant,
                               ),
                               isDense: true,
                               contentPadding: const EdgeInsets.symmetric(
-                                  horizontal: 8, vertical: 6),
+                                  horizontal: 8, vertical: 7),
                               filled: true,
                               fillColor: _MuscleExercisesScreenState
                                   ._bgContainerLowest,
@@ -1047,18 +1316,77 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'kg',
-                          style: TextStyle(
-                            color:
-                                _MuscleExercisesScreenState._onSurfaceVariant,
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
+                        const Padding(
+                          padding: EdgeInsets.symmetric(horizontal: 6),
+                          child: Text(
+                            '×',
+                            style: TextStyle(
+                              color:
+                                  _MuscleExercisesScreenState._onSurfaceVariant,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: TextField(
+                            key: Key('reps_field_$idx'),
+                            controller: _repsControllers[idx],
+                            onChanged: (_) => setState(() {}),
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.right,
+                            style: const TextStyle(
+                              color: _MuscleExercisesScreenState._onSurface,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              fontFeatures: [FontFeature.tabularFigures()],
+                            ),
+                            decoration: InputDecoration(
+                              hintText: 'reps',
+                              suffixText: ' r',
+                              suffixStyle: const TextStyle(
+                                color: _MuscleExercisesScreenState
+                                    ._onSurfaceVariant,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              hintStyle: const TextStyle(
+                                color: _MuscleExercisesScreenState
+                                    ._onSurfaceVariant,
+                                fontSize: 12,
+                              ),
+                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 7),
+                              filled: true,
+                              fillColor: _MuscleExercisesScreenState
+                                  ._bgContainerLowest,
+                              border: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(6),
+                                borderSide: const BorderSide(
+                                  color: _MuscleExercisesScreenState
+                                      ._outlineVariant,
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(6),
+                                borderSide: const BorderSide(
+                                  color: _MuscleExercisesScreenState
+                                      ._outlineVariant,
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(6),
+                                borderSide: const BorderSide(
+                                  color:
+                                      _MuscleExercisesScreenState._brandOrange,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                         if (setNumber >= 4) ...[
-                          const SizedBox(width: 6),
+                          const SizedBox(width: 4),
                           InkWell(
                             onTap: () => _removeSetAt(idx),
                             borderRadius: BorderRadius.circular(14),
@@ -1105,7 +1433,7 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
               ),
             ),
 
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
 
             // Modal Footer Buttons
             Row(
@@ -1139,8 +1467,7 @@ class _SetLoggerDialogState extends State<_SetLoggerDialog> {
                     ),
                   ),
                   onPressed: () {
-                    final values = _controllers.map((c) => c.text).toList();
-                    Navigator.of(context).pop(values);
+                    Navigator.of(context).pop(_collectTokens());
                   },
                   child: const Text(
                     'Save Sets',

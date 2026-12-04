@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:maxxi/models/escalation_level.dart';
+import 'package:maxxi/models/exercise_log.dart';
 import 'package:maxxi/models/workout_entry.dart';
 import 'package:maxxi/models/weekly_checkin.dart';
 import 'package:maxxi/core/constants/app_constants.dart';
@@ -382,9 +383,10 @@ void main() {
       // Tap an exercise to open the Set Logger modal
       await tester.tap(find.text('Flat press'));
       await tester.pumpAndSettle();
-      expect(find.text('Enter weight (kg) per set'), findsOneWidget);
+      expect(find.text('Enter weight (kg) & reps per set'), findsOneWidget);
       expect(find.text('Set 1'), findsOneWidget);
       expect(find.text('Set 3'), findsOneWidget);
+      expect(find.text('Session Vol: 0 kg'), findsOneWidget);
 
       // Add Set 4 and verify delete icon appears, then remove it
       await tester.tap(find.text('Add Set'));
@@ -395,14 +397,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Set 4'), findsNothing);
 
-      // Enter weights into Set 1 and Set 2 and save
-      final fields = find.byType(TextField);
-      await tester.enterText(fields.at(0), '20');
-      await tester.enterText(fields.at(1), '22.5');
+      // Enter weights x reps into Set 1 and Set 2 and verify live volume
+      await tester.enterText(find.byKey(const Key('weight_field_0')), '20');
+      await tester.enterText(find.byKey(const Key('reps_field_0')), '10');
+      await tester.enterText(find.byKey(const Key('weight_field_1')), '22.5');
+      await tester.enterText(find.byKey(const Key('reps_field_1')), '8');
+      await tester.pumpAndSettle();
+      expect(find.text('Session Vol: 380 kg'), findsOneWidget);
+
       await tester.tap(find.text('Save Sets'));
       await tester.pumpAndSettle();
 
-      expect(find.text('20 • 22.5 kg'), findsOneWidget);
+      expect(
+        find.text('20kg × 10 • 22.5kg × 8 • Vol 380 kg'),
+        findsOneWidget,
+      );
+      expect(find.text('PR 22.5 kg'), findsOneWidget);
       expect(find.text('1 Logged'), findsOneWidget);
 
       // Finish & Save Workout returns to HomeScreen and updates streak
@@ -444,7 +454,7 @@ void main() {
       expect(find.text('Incline press'), findsOneWidget);
       expect(find.text('Lower chest'), findsOneWidget);
       expect(find.text('Chest flys'), findsOneWidget);
-      expect(find.text('0.0 kg'), findsAtLeastNWidgets(2));
+      expect(find.text('0 kg'), findsAtLeastNWidgets(2));
       expect(find.textContaining('No bodyweight check-ins recorded yet.'),
           findsOneWidget);
       expect(
@@ -460,22 +470,83 @@ void main() {
       expect(find.text('Reset to all'), findsOneWidget);
     });
 
+    test('Same-day sets aggregate into one calendar week point without fake multi-week progression', () {
+      final session = ExerciseSessionRecord(
+        exerciseId: 'lateral-raises',
+        categoryId: 'shoulder_cardio',
+        dateString: '2026-12-04',
+        timestamp: DateTime(2026, 12, 4, 15, 30),
+        sets: ExerciseSetEntry.parseList(['5x12', '7.5x10', '10x8']),
+      );
+
+      expect(session.topWeight, 10.0);
+      expect(session.totalVolume, 215.0);
+
+      // Single day with 3 sets produces 1 point at W1 (never W1, W2, W3)
+      final singleDayWeightPts = WorkoutAnalyticsHelper.bucketSessionsByWeek(
+        sessions: [session],
+        useVolume: false,
+      );
+      expect(singleDayWeightPts.length, 1);
+      expect(singleDayWeightPts.first.weekLabel, 'W1');
+      expect(singleDayWeightPts.first.value, 10.0);
+      expect(singleDayWeightPts.first.date, DateTime(2026, 12, 4, 15, 30));
+
+      // Multi-week sessions map to true calendar weeks with distinct real dates
+      final earlierSession = ExerciseSessionRecord(
+        exerciseId: 'lateral-raises',
+        categoryId: 'shoulder_cardio',
+        dateString: '2026-11-20',
+        timestamp: DateTime(2026, 11, 20, 18, 0),
+        sets: ExerciseSetEntry.parseList(['7.5x10', '7.5x10']),
+      );
+      final multiWeekPts = WorkoutAnalyticsHelper.bucketSessionsByWeek(
+        sessions: [earlierSession, session],
+        useVolume: false,
+      );
+      expect(multiWeekPts.length, 2);
+      expect(multiWeekPts[0].weekLabel, 'W1');
+      expect(multiWeekPts[0].value, 7.5);
+      expect(multiWeekPts[0].date, DateTime(2026, 11, 20, 18, 0));
+      expect(multiWeekPts[1].weekLabel, 'W3');
+      expect(multiWeekPts[1].value, 10.0);
+      expect(multiWeekPts[1].date, DateTime(2026, 12, 4, 15, 30));
+
+      final records = WorkoutAnalyticsHelper.summarizeExerciseRecords(
+        [earlierSession, session],
+        currentDateString: '2026-12-04',
+      );
+      expect(records.prWeight, 10.0);
+      expect(records.prVolume, 215.0);
+      expect(records.previousSession?.dateString, '2026-11-20');
+    });
+
     testWidgets(
-        'Tapping plotted point displays value with actual calendar date and year',
+        'Tapping plotted points displays distinct real dates, PR, Prev, and Volume toggle',
         (WidgetTester tester) async {
       const uid = 'user_with_date_points';
-      final setDateIso = DateTime(2026, 12, 4, 15, 0).toIso8601String();
+      final week1Date = DateTime(2026, 11, 20, 18, 0);
+      final week3Date = DateTime(2026, 12, 4, 15, 0);
+
       SharedPreferences.setMockInitialValues({
         AppConstants.keyActiveUserId: uid,
-        AppConstants.scopedUserKey('maxxi_logged_sets_chest_triceps', uid):
-            jsonEncode({
-          'flat-press': ['50', '57.5'],
-        }),
-        AppConstants.scopedUserKey(
-          'maxxi_logged_set_dates_chest_triceps',
-          uid,
-        ): jsonEncode({
-          'flat-press': setDateIso,
+        AppConstants.scopedUserKey('maxxi_exercise_history', uid): jsonEncode({
+          'flat-press': [
+            {
+              'exerciseId': 'flat-press',
+              'categoryId': 'chest_triceps',
+              'dateString': '2026-11-20',
+              'timestamp': week1Date.toIso8601String(),
+              'sets': ['50x10', '50x10'],
+            },
+            {
+              'exerciseId': 'flat-press',
+              'categoryId': 'chest_triceps',
+              'dateString': '2026-12-04',
+              'timestamp': week3Date.toIso8601String(),
+              'sets': ['57.5x8'],
+            },
+          ],
         }),
       });
 
@@ -496,8 +567,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('57.5 kg'), findsOneWidget);
+      expect(find.text('PR: 57.5 kg (04 Dec 2026)'), findsOneWidget);
+      expect(find.text('Prev: 50kg × 10 (20 Nov 2026)'), findsOneWidget);
 
-      // Tap W2 point on the Chest chart container (second CustomPaint chart)
+      // Tap W3 point on the Chest chart container (first active chart since Self Weight is empty)
       final chestChart = find.descendant(
         of: find.byType(GestureDetector),
         matching: find.byType(CustomPaint),
@@ -506,17 +579,25 @@ void main() {
       await tester.pumpAndSettle();
 
       final box = tester.getRect(chestChart);
-      // padL = 32, padR = 12, padT = 16, padB = 24; W2 is i = 1 of 7, value 57.5 / maxY 100
       final plotW = box.width - 32.0 - 12.0;
       final plotH = box.height - 16.0 - 24.0;
-      final tapX = box.left + 32.0 + (1 / 7) * plotW;
-      final tapY = box.top + 16.0 + plotH - (57.5 / 100.0) * plotH;
+      final tapW3X = box.left + 32.0 + (2 / 7) * plotW;
+      final tapW3Y = box.top + 16.0 + plotH - (57.5 / 100.0) * plotH;
 
-      await tester.tapAt(Offset(tapX, tapY));
+      await tester.tapAt(Offset(tapW3X, tapW3Y));
       await tester.pumpAndSettle();
 
       expect(find.text('Point value'), findsOneWidget);
-      expect(find.text('W2 (04 Dec 2026) • 57.5 kg'), findsOneWidget);
+      expect(find.text('W3 (04 Dec 2026) • 57.5 kg'), findsOneWidget);
+
+      // Switch to Volume mode and verify session volume metric
+      await tester.ensureVisible(find.text('Volume'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Volume'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Peak volume'), findsOneWidget);
+      expect(find.text('1000 kg vol'), findsOneWidget);
     });
   });
 
@@ -896,7 +977,7 @@ void main() {
       );
       expect(find.textContaining('No workouts recorded yet.'), findsOneWidget);
 
-      // Verify StrengthGraphsScreen shows empty state (0.0 kg) for User B
+      // Verify StrengthGraphsScreen shows empty state (0 kg) for User B
       await tester.pumpWidget(
         ChangeNotifierProvider.value(
           value: streakService,
@@ -907,7 +988,7 @@ void main() {
       await tester.runAsync(() => Future.delayed(const Duration(milliseconds: 50)));
       await tester.pumpAndSettle();
       expect(find.text('0 Logged'), findsOneWidget);
-      expect(find.text('0.0 kg'), findsAtLeastNWidgets(2));
+      expect(find.text('0 kg'), findsAtLeastNWidgets(2));
       expect(find.text('85.0 kg'), findsNothing);
       expect(find.text('78.0 kg'), findsNothing);
     });

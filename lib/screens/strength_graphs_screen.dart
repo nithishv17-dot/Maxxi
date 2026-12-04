@@ -5,6 +5,7 @@ import 'package:intl/intl.dart' hide TextDirection;
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants/app_constants.dart';
+import '../models/exercise_log.dart';
 import '../services/database_service.dart';
 import '../services/streak_service.dart';
 
@@ -12,21 +13,16 @@ class GraphSeries {
   final String id;
   final String name;
   final Color color;
-  final List<double> data;
-  final List<DateTime?> dates;
+  final List<PlottedPoint> points;
+  final ExerciseRecordsSummary records;
 
   const GraphSeries({
     required this.id,
     required this.name,
     required this.color,
-    required this.data,
-    this.dates = const [],
+    required this.points,
+    this.records = const ExerciseRecordsSummary(),
   });
-
-  DateTime? dateAt(int index) {
-    if (index < 0 || index >= dates.length) return null;
-    return dates[index];
-  }
 }
 
 class MuscleGraphConfig {
@@ -37,6 +33,7 @@ class MuscleGraphConfig {
   final IconData icon;
   final Color accentColor;
   final double maxY;
+  final bool useVolume;
   final List<GraphSeries> series;
 
   const MuscleGraphConfig({
@@ -47,29 +44,23 @@ class MuscleGraphConfig {
     required this.icon,
     required this.accentColor,
     required this.maxY,
+    this.useVolume = false,
     required this.series,
   });
 }
 
 class _SelectedPoint {
   final String seriesId;
-  final String weekLabel;
-  final DateTime? date;
-  final double value;
+  final PlottedPoint point;
 
   const _SelectedPoint({
     required this.seriesId,
-    required this.weekLabel,
-    required this.date,
-    required this.value,
+    required this.point,
   });
 
-  String formattedReadout(DateFormat dateFormat) {
-    final valStr = '${value.toStringAsFixed(1)} kg';
-    if (date != null) {
-      return '$weekLabel (${dateFormat.format(date!)}) • $valStr';
-    }
-    return '$weekLabel • $valStr';
+  String formattedReadout(DateFormat dateFormat, {required bool isVolume}) {
+    final valStr = '${ExerciseSetEntry.formatNumber(point.value)} kg${isVolume ? ' vol' : ''}';
+    return '${point.weekLabel} (${dateFormat.format(point.date)}) • $valStr';
   }
 }
 
@@ -99,47 +90,61 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
   static const Color _brandPurple = Color(0xFFA855F7);
   static const Color _brandCyan = Color(0xFF06B6D4);
 
-  static const List<String> _weeks = [
-    'W1',
-    'W2',
-    'W3',
-    'W4',
-    'W5',
-    'W6',
-    'W7',
-    'W8',
-  ];
+  static const List<String> _weeks = WorkoutAnalyticsHelper.weekLabels;
   static final DateFormat _pointDateFormat = DateFormat('dd MMM yyyy');
 
   final Set<String> _expandedKeys = {'self-weight', 'chest'};
   final Map<String, String?> _isolatedSeriesByCard = {};
+  final Map<String, bool> _volumeModeByCard = {};
   final Map<String, _SelectedPoint?> _selectedPointByCard = {};
-  Map<String, List<double>> _liveExerciseSeriesWeights = {};
-  Map<String, List<DateTime?>> _liveExerciseSeriesDates = {};
+
+  Map<String, List<ExerciseSessionRecord>> _exerciseSessionsById = {};
   String? _loadedUserScope;
   String? _loadedStateSignature;
 
   @override
   void initState() {
     super.initState();
-    _loadLiveLoggedWeights();
+    _loadLiveExerciseHistory();
   }
 
-  Future<void> _loadLiveLoggedWeights() async {
+  Future<void> _loadLiveExerciseHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final db = DatabaseService();
       final userScope = db.activeUserId;
       final workouts = await db.getAllWorkouts(limit: 50);
 
-      final latestWorkoutDateByCategory = <String, DateTime>{};
+      final latestWorkoutByCategory = <String, DateTime>{};
       for (final w in workouts) {
-        latestWorkoutDateByCategory.putIfAbsent(w.category.id, () => w.timestamp);
+        latestWorkoutByCategory.putIfAbsent(w.category.id, () => w.timestamp);
       }
 
-      final loadedWeights = <String, List<double>>{};
-      final loadedDates = <String, List<DateTime?>>{};
+      final sessionsByExercise = <String, List<ExerciseSessionRecord>>{};
 
+      // 1. Load full date-keyed session history if present
+      final historyKey = AppConstants.scopedUserKey(
+        'maxxi_exercise_history',
+        userScope,
+      );
+      final rawHistory = prefs.getString(historyKey);
+      if (rawHistory != null && rawHistory.isNotEmpty) {
+        final decoded = jsonDecode(rawHistory) as Map<String, dynamic>;
+        decoded.forEach((exId, listVal) {
+          if (listVal is List) {
+            final recs = listVal
+                .whereType<Map<String, dynamic>>()
+                .map(ExerciseSessionRecord.fromMap)
+                .where((r) => r.sets.isNotEmpty)
+                .toList();
+            if (recs.isNotEmpty) {
+              sessionsByExercise[exId] = recs;
+            }
+          }
+        });
+      }
+
+      // 2. Fold any active sets saved per category cleanly onto their real session date
       for (final category in WorkoutCategory.values) {
         final scopedSetsKey = AppConstants.scopedUserKey(
           'maxxi_logged_sets_${category.id}',
@@ -162,23 +167,33 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
           });
         }
 
-        final raw = prefs.getString(scopedSetsKey);
-        if (raw != null && raw.isNotEmpty) {
-          final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final rawSets = prefs.getString(scopedSetsKey);
+        if (rawSets != null && rawSets.isNotEmpty) {
+          final decoded = jsonDecode(rawSets) as Map<String, dynamic>;
           decoded.forEach((exId, value) {
             if (value is List) {
-              final nums = value
-                  .map((e) => double.tryParse(e.toString().trim()))
-                  .whereType<double>()
-                  .toList();
-              if (nums.isNotEmpty) {
-                final sliced =
-                    nums.length > 8 ? nums.sublist(nums.length - 8) : nums;
-                final fallbackDate = perExerciseDate[exId] ??
-                    latestWorkoutDateByCategory[category.id];
-                loadedWeights[exId] = sliced;
-                loadedDates[exId] =
-                    List<DateTime?>.filled(sliced.length, fallbackDate);
+              final sets = ExerciseSetEntry.parseList(value);
+              if (sets.isNotEmpty) {
+                final sessionTs = perExerciseDate[exId] ??
+                    latestWorkoutByCategory[category.id] ??
+                    DateTime.now();
+                final dateStr = StreakService.formatDate(sessionTs);
+                final existingList = List<ExerciseSessionRecord>.from(
+                  sessionsByExercise[exId] ?? const [],
+                );
+                // Only add if this exact calendar date isn't already recorded in history
+                if (!existingList.any((s) => s.dateString == dateStr)) {
+                  existingList.add(
+                    ExerciseSessionRecord(
+                      exerciseId: exId,
+                      categoryId: category.id,
+                      dateString: dateStr,
+                      timestamp: sessionTs,
+                      sets: sets,
+                    ),
+                  );
+                  sessionsByExercise[exId] = existingList;
+                }
               }
             }
           });
@@ -188,8 +203,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
       if (mounted) {
         setState(() {
           _loadedUserScope = userScope;
-          _liveExerciseSeriesWeights = loadedWeights;
-          _liveExerciseSeriesDates = loadedDates;
+          _exerciseSessionsById = sessionsByExercise;
         });
       }
     } catch (_) {}
@@ -198,82 +212,85 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
   double _computeMaxY(List<GraphSeries> seriesList, {double defaultMax = 100}) {
     double highest = 0;
     for (final s in seriesList) {
-      for (final val in s.data) {
-        if (val > highest) highest = val;
+      for (final pt in s.points) {
+        if (pt.value > highest) highest = pt.value;
       }
     }
     if (highest <= 0) return defaultMax;
     final padded = (highest * 1.25).ceilToDouble();
-    final rounded = ((padded / 10).ceil() * 10).toDouble();
+    final step = highest >= 400 ? 100 : (highest >= 150 ? 25 : 10);
+    final rounded = ((padded / step).ceil() * step).toDouble();
     return math.max(defaultMax, rounded);
   }
 
   List<MuscleGraphConfig> _buildConfigs(StreakService streakService) {
-    // Chronological bodyweight entries from the signed-in user's real check-ins only
-    final allCheckIns = streakService.checkIns.reversed.toList();
-    final recentCheckIns = allCheckIns.length > 8
-        ? allCheckIns.sublist(allCheckIns.length - 8)
-        : allCheckIns;
+    final todayStr = StreakService.formatDate(DateTime.now());
     final selfWeightPoints =
-        recentCheckIns.map((c) => c.weightInKg).toList();
-    final selfWeightDates =
-        recentCheckIns.map<DateTime?>((c) => c.timestamp).toList();
+        WorkoutAnalyticsHelper.bucketCheckInsByWeek(streakService.checkIns);
 
     List<GraphSeries> buildSeries(
-      List<({String id, String name, Color color})> defs,
-    ) {
-      return defs
-          .map(
-            (d) => GraphSeries(
-              id: d.id,
-              name: d.name,
-              color: d.color,
-              data: List<double>.unmodifiable(
-                _liveExerciseSeriesWeights[d.id] ?? const [],
-              ),
-              dates: List<DateTime?>.unmodifiable(
-                _liveExerciseSeriesDates[d.id] ?? const [],
-              ),
-            ),
-          )
-          .toList();
+      List<({String id, String name, Color color})> defs, {
+      required bool useVolume,
+    }) {
+      return defs.map((d) {
+        final sessions = _exerciseSessionsById[d.id] ?? const [];
+        final points = WorkoutAnalyticsHelper.bucketSessionsByWeek(
+          sessions: sessions,
+          useVolume: useVolume,
+        );
+        final records = WorkoutAnalyticsHelper.summarizeExerciseRecords(
+          sessions,
+          currentDateString: todayStr,
+        );
+        return GraphSeries(
+          id: d.id,
+          name: d.name,
+          color: d.color,
+          points: points,
+          records: records,
+        );
+      }).toList();
     }
 
     final selfWeightSeries = GraphSeries(
       id: 'bodyweight',
       name: 'Self Weight',
       color: _brandEmerald,
-      data: selfWeightPoints,
-      dates: selfWeightDates,
+      points: selfWeightPoints,
     );
 
+    final chestVol = _volumeModeByCard['chest'] ?? false;
     final chestSeries = buildSeries(const [
       (id: 'flat-press', name: 'Flat press', color: _brandEmerald),
       (id: 'incline-press', name: 'Incline press', color: _brandBlue),
       (id: 'lower-chest', name: 'Lower chest', color: _brandOrange),
       (id: 'chest-flys', name: 'Chest flys', color: _brandCrimson),
-    ]);
+    ], useVolume: chestVol);
 
+    final tricepsVol = _volumeModeByCard['triceps'] ?? false;
     final tricepSeries = buildSeries(const [
       (id: 'pushdowns', name: 'Pushdowns', color: _brandBlue),
       (id: 'kickbacks', name: 'Kickbacks', color: _brandEmerald),
       (id: 'overhead-extension', name: 'Overhead extension', color: _brandOrange),
       (id: 'tricep-dips', name: 'Dips', color: _brandCrimson),
-    ]);
+    ], useVolume: tricepsVol);
 
+    final backVol = _volumeModeByCard['back'] ?? false;
     final backSeries = buildSeries(const [
       (id: 'deadlift', name: 'Deadlift', color: _brandCrimson),
       (id: 'rowing', name: 'Rowing', color: _brandEmerald),
       (id: 'lat-pulldown', name: 'Lat pulldown', color: _brandBlue),
       (id: 'single-arm-db-row', name: 'Single-arm DB row', color: _brandOrange),
-    ]);
+    ], useVolume: backVol);
 
+    final bicepsVol = _volumeModeByCard['biceps'] ?? false;
     final bicepSeries = buildSeries(const [
       (id: 'bicep-curls', name: 'Bicep curls', color: _brandBlue),
       (id: 'hammer-curls', name: 'Hammer curls', color: _brandEmerald),
       (id: 'concentration-curls', name: 'Concentration curls', color: _brandOrange),
-    ]);
+    ], useVolume: bicepsVol);
 
+    final shouldersVol = _volumeModeByCard['shoulders'] ?? false;
     final shoulderSeries = buildSeries(const [
       (id: 'shoulder-press', name: 'Shoulder press', color: _brandBlue),
       (id: 'lateral-raises', name: 'Lateral raises', color: _brandEmerald),
@@ -281,20 +298,22 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
       (id: 'upright-row', name: 'Upright row', color: _brandCyan),
       (id: 'face-pulls', name: 'Face pulls', color: _brandCrimson),
       (id: 'shoulder-dips', name: 'Dips', color: _brandOrange),
-    ]);
+    ], useVolume: shouldersVol);
 
+    final legsVol = _volumeModeByCard['legs'] ?? false;
     final legSeries = buildSeries(const [
       (id: 'weighted-squats', name: 'Weighted squats', color: _brandBlue),
       (id: 'leg-press-wide', name: 'Leg press (wide)', color: _brandOrange),
       (id: 'leg-press-narrow', name: 'Leg press (narrow)', color: _brandEmerald),
       (id: 'leg-press-high', name: 'Leg press (high)', color: _brandPurple),
       (id: 'calf-raises', name: 'Calf raises', color: _brandCyan),
-    ]);
+    ], useVolume: legsVol);
 
+    final forearmsVol = _volumeModeByCard['forearms'] ?? false;
     final forearmSeries = buildSeries(const [
       (id: 'palm-down-wrist-curls', name: 'Palm-down wrist curls', color: _brandEmerald),
       (id: 'reverse-curls', name: 'Reverse curls', color: _brandBlue),
-    ]);
+    ], useVolume: forearmsVol);
 
     return [
       MuscleGraphConfig(
@@ -311,40 +330,44 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         key: 'chest',
         title: 'Chest',
         subtitle: 'Flat press • Incline press • Lower chest • Chest flys',
-        unit: 'Weight (kg)',
+        unit: chestVol ? 'Session Volume (kg)' : 'Top Weight (kg)',
         icon: Icons.fitness_center_rounded,
         accentColor: _brandOrange,
-        maxY: _computeMaxY(chestSeries, defaultMax: 100),
+        maxY: _computeMaxY(chestSeries, defaultMax: chestVol ? 500 : 100),
+        useVolume: chestVol,
         series: chestSeries,
       ),
       MuscleGraphConfig(
         key: 'triceps',
         title: 'Triceps',
         subtitle: 'Pushdowns • Kickbacks • Overhead extension • Dips',
-        unit: 'Weight (kg)',
+        unit: tricepsVol ? 'Session Volume (kg)' : 'Top Weight (kg)',
         icon: Icons.bolt_rounded,
         accentColor: _brandOrange,
-        maxY: _computeMaxY(tricepSeries, defaultMax: 80),
+        maxY: _computeMaxY(tricepSeries, defaultMax: tricepsVol ? 400 : 80),
+        useVolume: tricepsVol,
         series: tricepSeries,
       ),
       MuscleGraphConfig(
         key: 'back',
         title: 'Back',
         subtitle: 'Deadlift • Rowing • Lat pulldown • Single-arm DB row',
-        unit: 'Weight (kg)',
+        unit: backVol ? 'Session Volume (kg)' : 'Top Weight (kg)',
         icon: Icons.accessibility_new_rounded,
         accentColor: _brandBlue,
-        maxY: _computeMaxY(backSeries, defaultMax: 160),
+        maxY: _computeMaxY(backSeries, defaultMax: backVol ? 600 : 160),
+        useVolume: backVol,
         series: backSeries,
       ),
       MuscleGraphConfig(
         key: 'biceps',
         title: 'Biceps',
         subtitle: 'Bicep curls • Hammer curls • Concentration curls',
-        unit: 'Weight (kg)',
+        unit: bicepsVol ? 'Session Volume (kg)' : 'Top Weight (kg)',
         icon: Icons.bolt_rounded,
         accentColor: _brandBlue,
-        maxY: _computeMaxY(bicepSeries, defaultMax: 60),
+        maxY: _computeMaxY(bicepSeries, defaultMax: bicepsVol ? 300 : 60),
+        useVolume: bicepsVol,
         series: bicepSeries,
       ),
       MuscleGraphConfig(
@@ -352,30 +375,33 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         title: 'Shoulders',
         subtitle:
             'Shoulder press • Lateral raises • Rear flys • Upright row • Face pulls • Dips',
-        unit: 'Weight (kg)',
+        unit: shouldersVol ? 'Session Volume (kg)' : 'Top Weight (kg)',
         icon: Icons.bolt_rounded,
         accentColor: _brandCrimson,
-        maxY: _computeMaxY(shoulderSeries, defaultMax: 80),
+        maxY: _computeMaxY(shoulderSeries, defaultMax: shouldersVol ? 400 : 80),
+        useVolume: shouldersVol,
         series: shoulderSeries,
       ),
       MuscleGraphConfig(
         key: 'legs',
         title: 'Legs',
         subtitle: 'Weighted squats • Leg press (wide, narrow, high) • Calf raises',
-        unit: 'Weight (kg)',
+        unit: legsVol ? 'Session Volume (kg)' : 'Top Weight (kg)',
         icon: Icons.directions_walk_rounded,
         accentColor: _brandEmerald,
-        maxY: _computeMaxY(legSeries, defaultMax: 200),
+        maxY: _computeMaxY(legSeries, defaultMax: legsVol ? 800 : 200),
+        useVolume: legsVol,
         series: legSeries,
       ),
       MuscleGraphConfig(
         key: 'forearms',
         title: 'Forearms',
         subtitle: 'Palm-down wrist curls • Reverse curls',
-        unit: 'Weight (kg)',
+        unit: forearmsVol ? 'Session Volume (kg)' : 'Top Weight (kg)',
         icon: Icons.pan_tool_rounded,
         accentColor: _brandEmerald,
-        maxY: _computeMaxY(forearmSeries, defaultMax: 50),
+        maxY: _computeMaxY(forearmSeries, defaultMax: forearmsVol ? 250 : 50),
+        useVolume: forearmsVol,
         series: forearmSeries,
       ),
     ];
@@ -393,7 +419,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
       _loadedStateSignature = signature;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _loadLiveLoggedWeights();
+          _loadLiveExerciseHistory();
         }
       });
     }
@@ -401,7 +427,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
     final configs = _buildConfigs(streakService);
     final totalLoggedSeries = configs
         .expand((c) => c.series)
-        .where((s) => s.data.isNotEmpty)
+        .where((s) => s.points.isNotEmpty)
         .length;
 
     return Scaffold(
@@ -515,16 +541,16 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
 
     final visibleSeries =
         activeSeries != null ? [activeSeries] : config.series;
-    final visiblePoints = visibleSeries.expand((s) => s.data).toList();
+    final visiblePoints = visibleSeries.expand((s) => s.points).toList();
     final hasChartData = visiblePoints.isNotEmpty;
 
     final peakVal = visiblePoints.isNotEmpty
-        ? visiblePoints.reduce(math.max)
+        ? visiblePoints.map((p) => p.value).reduce(math.max)
         : 0.0;
 
     final latestSingleVal =
-        isSingle && config.series.first.data.isNotEmpty
-            ? config.series.first.data.last
+        isSingle && config.series.first.points.isNotEmpty
+            ? config.series.first.points.last.value
             : 0.0;
 
     final headerLabel =
@@ -545,13 +571,35 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
         hasChartData &&
         (isSingle || selectedPoint.seriesId == selectedSeriesId);
     final pointReadout = pointMatchesActive
-        ? selectedPoint.formattedReadout(_pointDateFormat)
+        ? selectedPoint.formattedReadout(
+            _pointDateFormat,
+            isVolume: config.useVolume,
+          )
         : (isSingle
-            ? (hasChartData ? '${latestSingleVal.toStringAsFixed(1)} kg' : '0.0 kg')
-            : '${peakVal.toStringAsFixed(1)} kg');
+            ? '${ExerciseSetEntry.formatNumber(latestSingleVal)} kg'
+            : '${ExerciseSetEntry.formatNumber(peakVal)} kg${config.useVolume && hasChartData ? ' vol' : ''}');
     final metricLabel = pointMatchesActive
         ? 'Point value'
-        : (isSingle ? 'Latest weight' : 'Peak weight');
+        : (isSingle
+            ? 'Latest weight'
+            : (config.useVolume ? 'Peak volume' : 'PR / Peak'));
+
+    // Determine PR and Previous benchmark summary for active/muscle series
+    double? bestPrWeight;
+    DateTime? bestPrDate;
+    ExerciseSessionRecord? latestPrev;
+    for (final s in visibleSeries) {
+      if (s.records.prWeight != null &&
+          (bestPrWeight == null || s.records.prWeight! > bestPrWeight)) {
+        bestPrWeight = s.records.prWeight;
+        bestPrDate = s.records.prDate;
+      }
+      if (s.records.previousSession != null &&
+          (latestPrev == null ||
+              s.records.previousSession!.timestamp.isAfter(latestPrev.timestamp))) {
+        latestPrev = s.records.previousSession;
+      }
+    }
 
     final isOverview = selectedSeriesId == null;
     final emptyMessage = config.key == 'self-weight'
@@ -710,7 +758,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
 
                   const SizedBox(height: 12),
 
-                  // Chart Header Row
+                  // Chart Header Row + Weight/Volume metric toggle
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
@@ -722,23 +770,39 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                      if (!isSingle && selectedSeriesId != null)
-                        GestureDetector(
-                          onTap: () {
-                            setState(() {
-                              _isolatedSeriesByCard[config.key] = null;
-                              _selectedPointByCard[config.key] = null;
-                            });
-                          },
-                          child: const Text(
-                            'Reset to all',
-                            style: TextStyle(
-                              color: _brandOrange,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
+                      Row(
+                        children: [
+                          if (!isSingle && selectedSeriesId != null) ...[
+                            GestureDetector(
+                              onTap: () {
+                                setState(() {
+                                  _isolatedSeriesByCard[config.key] = null;
+                                  _selectedPointByCard[config.key] = null;
+                                });
+                              },
+                              child: const Text(
+                                'Reset to all',
+                                style: TextStyle(
+                                  color: _brandOrange,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
                             ),
-                          ),
-                        ),
+                            const SizedBox(width: 10),
+                          ],
+                          if (!isSingle)
+                            _MetricTogglePill(
+                              isVolume: config.useVolume,
+                              onChanged: (useVol) {
+                                setState(() {
+                                  _volumeModeByCard[config.key] = useVol;
+                                  _selectedPointByCard[config.key] = null;
+                                });
+                              },
+                            ),
+                        ],
+                      ),
                     ],
                   ),
 
@@ -779,6 +843,7 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                                     weeks: _weeks,
                                     dateFormat: _pointDateFormat,
                                     maxY: config.maxY,
+                                    isVolume: config.useVolume,
                                     selectedSeriesId: selectedSeriesId,
                                     selectedPoint: selectedPoint,
                                   ),
@@ -814,6 +879,40 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
                   ),
 
                   const SizedBox(height: 10),
+
+                  // PR & Previous Benchmark Strip for muscle groups
+                  if (!isSingle) ...[
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          bestPrWeight != null
+                              ? 'PR: ${ExerciseSetEntry.formatNumber(bestPrWeight)} kg${bestPrDate != null ? ' (${_pointDateFormat.format(bestPrDate)})' : ''}'
+                              : 'PR: —',
+                          style: const TextStyle(
+                            color: _brandOrange,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Flexible(
+                          child: Text(
+                            latestPrev != null
+                                ? 'Prev: ${latestPrev.topSet?.formatDisplay() ?? ''} (${_pointDateFormat.format(latestPrev.timestamp)})'
+                                : 'Prev: —',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: _onSurfaceVariant,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                  ],
 
                   // 3-Column Metrics Summary Row
                   Container(
@@ -1016,41 +1115,109 @@ class _StrengthGraphsScreenState extends State<StrengthGraphsScreen> {
 
     final activeSeriesId = _isolatedSeriesByCard[config.key];
     String? closestSeriesId;
-    int closestIdx = 0;
+    PlottedPoint? closestPoint;
     double minDist = double.infinity;
 
     for (final s in config.series) {
-      if (s.data.isEmpty) continue;
+      if (s.points.isEmpty) continue;
       if (activeSeriesId != null && s.id != activeSeriesId) continue;
 
-      final len = math.min(s.data.length, _weeks.length);
-      for (int i = 0; i < len; i++) {
-        final x = padL + (i / (_weeks.length - 1)) * plotW;
-        final y = padT + plotH - (s.data[i] / config.maxY) * plotH;
+      for (final pt in s.points) {
+        final x = padL + (pt.weekIndex / (_weeks.length - 1)) * plotW;
+        final y = padT + plotH - (pt.value / config.maxY) * plotH;
         final dist = (Offset(x, y) - tapPos).distance;
         if (dist < minDist) {
           minDist = dist;
           closestSeriesId = s.id;
-          closestIdx = i;
+          closestPoint = pt;
         }
       }
     }
 
-    if (closestSeriesId != null && minDist <= 36.0) {
-      final chosen =
-          config.series.firstWhere((s) => s.id == closestSeriesId);
+    if (closestSeriesId != null && closestPoint != null && minDist <= 36.0) {
+      final selectedSeriesId = closestSeriesId;
+      final selectedPoint = closestPoint;
       setState(() {
         if (config.series.length > 1) {
-          _isolatedSeriesByCard[config.key] = chosen.id;
+          _isolatedSeriesByCard[config.key] = selectedSeriesId;
         }
         _selectedPointByCard[config.key] = _SelectedPoint(
-          seriesId: chosen.id,
-          weekLabel: _weeks[closestIdx],
-          date: chosen.dateAt(closestIdx),
-          value: chosen.data[closestIdx],
+          seriesId: selectedSeriesId,
+          point: selectedPoint,
         );
       });
     }
+  }
+}
+
+class _MetricTogglePill extends StatelessWidget {
+  final bool isVolume;
+  final ValueChanged<bool> onChanged;
+
+  const _MetricTogglePill({
+    required this.isVolume,
+    required this.onChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(2),
+      decoration: BoxDecoration(
+        color: _StrengthGraphsScreenState._bgContainerLow,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: _StrengthGraphsScreenState._outlineVariant),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          GestureDetector(
+            onTap: () => onChanged(false),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: !isVolume
+                    ? _StrengthGraphsScreenState._brandOrange
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                'Weight',
+                style: TextStyle(
+                  color: !isVolume
+                      ? _StrengthGraphsScreenState._bgSurface
+                      : _StrengthGraphsScreenState._onSurfaceVariant,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+          GestureDetector(
+            onTap: () => onChanged(true),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: isVolume
+                    ? _StrengthGraphsScreenState._brandOrange
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                'Volume',
+                style: TextStyle(
+                  color: isVolume
+                      ? _StrengthGraphsScreenState._bgSurface
+                      : _StrengthGraphsScreenState._onSurfaceVariant,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 
@@ -1059,6 +1226,7 @@ class _SmoothChartPainter extends CustomPainter {
   final List<String> weeks;
   final DateFormat dateFormat;
   final double maxY;
+  final bool isVolume;
   final String? selectedSeriesId;
   final _SelectedPoint? selectedPoint;
 
@@ -1067,6 +1235,7 @@ class _SmoothChartPainter extends CustomPainter {
     required this.weeks,
     required this.dateFormat,
     required this.maxY,
+    required this.isVolume,
     required this.selectedSeriesId,
     required this.selectedPoint,
   });
@@ -1125,26 +1294,25 @@ class _SmoothChartPainter extends CustomPainter {
       tp.paint(canvas, Offset(x - tp.width / 2, size.height - tp.height - 2));
     }
 
-    // Draw smooth cubic curves & data dots for series that have recorded points
+    // Draw curves & dots positioned strictly on each point's real calendar weekIndex
     for (final s in seriesList) {
-      if (s.data.isEmpty) continue;
+      if (s.points.isEmpty) continue;
       final isSelected = selectedSeriesId == s.id;
       final isDimmed = selectedSeriesId != null && !isSelected;
       final alpha = isDimmed ? 0.14 : 1.0;
 
-      final pts = <Offset>[];
-      final count = math.min(s.data.length, weeks.length);
-      for (int i = 0; i < count; i++) {
-        final x = padL + (i / (weeks.length - 1)) * plotW;
-        final y = padT + plotH - (s.data[i] / maxY) * plotH;
-        pts.add(Offset(x, y));
+      final coords = <({Offset offset, PlottedPoint dataPoint})>[];
+      for (final pt in s.points) {
+        final x = padL + (pt.weekIndex / (weeks.length - 1)) * plotW;
+        final y = padT + plotH - (pt.value / maxY) * plotH;
+        coords.add((offset: Offset(x, y), dataPoint: pt));
       }
 
-      if (pts.length > 1) {
-        final path = Path()..moveTo(pts.first.dx, pts.first.dy);
-        for (int i = 0; i < pts.length - 1; i++) {
-          final p0 = pts[i];
-          final p1 = pts[i + 1];
+      if (coords.length > 1) {
+        final path = Path()..moveTo(coords.first.offset.dx, coords.first.offset.dy);
+        for (int i = 0; i < coords.length - 1; i++) {
+          final p0 = coords[i].offset;
+          final p1 = coords[i + 1].offset;
           final cx = (p0.dx + p1.dx) / 2;
           path.cubicTo(cx, p0.dy, cx, p1.dy, p1.dx, p1.dy);
         }
@@ -1165,20 +1333,20 @@ class _SmoothChartPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.2;
 
-      for (int i = 0; i < pts.length; i++) {
-        final pt = pts[i];
+      for (int i = 0; i < coords.length; i++) {
+        final c = coords[i];
         final isPointTarget = selectedPoint != null &&
             selectedPoint!.seriesId == s.id &&
-            selectedPoint!.weekLabel == weeks[i];
-        final r = isPointTarget ? 4.8 : (isSelected ? 4.0 : 3.0);
-        canvas.drawCircle(pt, r, dotFill);
-        canvas.drawCircle(pt, r, dotStroke);
+            selectedPoint!.point.weekIndex == c.dataPoint.weekIndex;
+        final r = isPointTarget ? 4.8 : (isSelected ? 4.0 : 3.2);
+        canvas.drawCircle(c.offset, r, dotFill);
+        canvas.drawCircle(c.offset, r, dotStroke);
 
-        if (isPointTarget || (isSelected && i == pts.length - 1 && selectedPoint == null)) {
-          final ptDate = s.dateAt(i);
-          final tooltipText = ptDate != null
-              ? '${s.data[i].toStringAsFixed(1)} kg • ${dateFormat.format(ptDate)}'
-              : '${s.data[i].toStringAsFixed(1)} kg';
+        if (isPointTarget ||
+            (isSelected && i == coords.length - 1 && selectedPoint == null)) {
+          final valStr =
+              '${ExerciseSetEntry.formatNumber(c.dataPoint.value)} kg${isVolume ? ' vol' : ''}';
+          final tooltipText = '$valStr • ${dateFormat.format(c.dataPoint.date)}';
 
           final labelTp = TextPainter(
             text: TextSpan(
@@ -1195,8 +1363,10 @@ class _SmoothChartPainter extends CustomPainter {
 
           final pillW = labelTp.width + 10;
           final pillH = labelTp.height + 6;
-          final pillX = (pt.dx - pillW / 2).clamp(2.0, size.width - pillW - 2);
-          final pillY = (pt.dy - pillH - 8).clamp(2.0, size.height - padB - pillH);
+          final pillX =
+              (c.offset.dx - pillW / 2).clamp(2.0, size.width - pillW - 2);
+          final pillY =
+              (c.offset.dy - pillH - 8).clamp(2.0, size.height - padB - pillH);
           final pillRect = RRect.fromRectAndRadius(
             Rect.fromLTWH(pillX, pillY, pillW, pillH),
             const Radius.circular(6),
@@ -1235,6 +1405,7 @@ class _SmoothChartPainter extends CustomPainter {
     return oldDelegate.selectedSeriesId != selectedSeriesId ||
         oldDelegate.selectedPoint != selectedPoint ||
         oldDelegate.seriesList != seriesList ||
+        oldDelegate.isVolume != isVolume ||
         oldDelegate.maxY != maxY;
   }
 }

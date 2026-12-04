@@ -91,6 +91,8 @@ class CloudSyncService {
 
     final rawSetsByCat = statePayload['exerciseSetsByCategory'];
     final rawSetDatesByCat = statePayload['exerciseSetDatesByCategory'];
+    final rawSetHistoryByCat = statePayload['exerciseSetHistoryByCategory'];
+    final mergedHistory = <String, List<dynamic>>{};
     if (rawSetsByCat is Map) {
       for (final entry in rawSetsByCat.entries) {
         final categoryId = entry.key.toString();
@@ -115,8 +117,45 @@ class CloudSyncService {
               jsonEncode(exDateMap),
             );
           }
+
+          final catHist = rawSetHistoryByCat is Map
+              ? rawSetHistoryByCat[categoryId]
+              : null;
+          if (catHist is Map) {
+            for (final hEntry in catHist.entries) {
+              if (hEntry.value is List) {
+                mergedHistory[hEntry.key.toString()] =
+                    List<dynamic>.from(hEntry.value as List);
+              }
+            }
+          } else if (catUpdatedAt != null && catUpdatedAt.isNotEmpty) {
+            // Legacy cloud sets without per-session history: create a single session on updatedAt
+            final parsedTs = DateTime.tryParse(catUpdatedAt) ?? DateTime.now();
+            final dateStr =
+                '${parsedTs.year.toString().padLeft(4, '0')}-${parsedTs.month.toString().padLeft(2, '0')}-${parsedTs.day.toString().padLeft(2, '0')}';
+            for (final exEntry in (entry.value as Map).entries) {
+              final sets = exEntry.value;
+              if (sets is List && sets.isNotEmpty) {
+                mergedHistory[exEntry.key.toString()] = [
+                  {
+                    'exerciseId': exEntry.key.toString(),
+                    'categoryId': categoryId,
+                    'dateString': dateStr,
+                    'timestamp': parsedTs.toIso8601String(),
+                    'sets': sets.map((s) => s.toString()).toList(),
+                  }
+                ];
+              }
+            }
+          }
         }
       }
+    }
+    if (mergedHistory.isNotEmpty) {
+      await prefs.setString(
+        AppConstants.scopedUserKey('maxxi_exercise_history', userId),
+        jsonEncode(mergedHistory),
+      );
     }
 
     final streakMap = statePayload['streak'];
@@ -197,6 +236,7 @@ class CloudSyncService {
       AppConstants.keyLastCheckInReminderTs,
       AppConstants.keyEscalationStartHour,
       AppConstants.keyHourlyNotificationsEnabled,
+      'maxxi_exercise_history',
       'maxxi_last_workout_summary',
       'reprage_last_workout_summary',
     ];
@@ -266,6 +306,7 @@ class CloudSyncService {
   Future<void> pushExerciseSets({
     required String categoryId,
     required Map<String, List<String>> exercises,
+    Map<String, List<Map<String, dynamic>>>? history,
   }) async {
     final token = await _getAuthToken();
     if (token == null) return;
@@ -274,7 +315,10 @@ class CloudSyncService {
         'PUT',
         '/api/exercise-sets/$categoryId',
         token: token,
-        body: {'exercises': exercises},
+        body: {
+          'exercises': exercises,
+          'history': ?history,
+        },
       );
     } catch (e) {
       if (kDebugMode) {
